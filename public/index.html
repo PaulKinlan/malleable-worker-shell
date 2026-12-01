@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Malleable Worker Shell | Capability-Gated Web Worker Plugins</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to workspace</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <nav aria-label="Primary" class="breadcrumbs">
+        <a href="https://aifoc.us/">aifoc.us</a>
+        <span aria-hidden="true">/</span>
+        <a href="https://aifoc.us/extensible-web-apps/">extensible-web-apps</a>
+        <span aria-hidden="true">·</span>
+        <a href="https://aifoc.us/embedding/">embedding</a>
+        <span aria-hidden="true">·</span>
+        <a href="https://aifoc.us/elements/">elements</a>
+      </nav>
+      <div class="topbar-links">
+        <a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API" rel="noopener noreferrer">Web Workers API</a>
+        <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/worker-src" rel="noopener noreferrer">CSP worker-src</a>
+        <a href="https://github.com/PaulKinlan/malleable-worker-shell" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" tabindex="-1" class="page-shell">
+    <section class="hero">
+      <p class="eyebrow">Host Shell Prototype · Dedicated Workers + Typed Slot Contracts</p>
+      <h1>Malleable Worker Shell</h1>
+      <p class="lede">
+        A host document exposes three versioned UI slots (<code>header-badge</code>,
+        <code>sidebar-metrics</code>, and <code>inspector-cards</code>) to isolated
+        Dedicated Worker plugins. Plugins have no DOM, no storage, and no outbound
+        network access; every extension call and UI patch passes through an explicit
+        capability gate before the host renders plain text nodes.
+      </p>
+
+      <div class="concept-grid">
+        <article class="concept-card">
+          <h2>1. The Problem</h2>
+          <p>
+            Loading third-party or user-written extensions directly into the host
+            window exposes <code>document</code>, cookies, <code>localStorage</code>,
+            and <code>innerHTML</code> sinks to arbitrary script execution.
+          </p>
+        </article>
+        <article class="concept-card">
+          <h2>2. The Goal</h2>
+          <p>
+            Give a malleable application declared UI extension slots where plugins
+            declare capabilities in a manifest and emit only typed JSON patches
+            that the host validates and renders safely.
+          </p>
+        </article>
+        <article class="concept-card">
+          <h2>3. How It Works</h2>
+          <p>
+            Each plugin executes inside a Dedicated Worker (<code>/plugins/*.js</code>
+            under <code>connect-src 'none'</code> or an editor-compiled <code>blob:</code>
+            module). Messages cross <code>authorizePluginCall()</code> and
+            <code>validateSlotPatch()</code> before touching any host slot.
+          </p>
+        </article>
+      </div>
+
+      <figure class="diagram-figure">
+        <svg
+          class="arch-svg"
+          viewBox="0 0 920 268"
+          role="img"
+          aria-labelledby="arch-title arch-desc"
+        >
+          <title id="arch-title">Malleable Worker Shell Trust Boundary Architecture</title>
+          <desc id="arch-desc">
+            Host Document with three versioned slots communicates through a central
+            Capability Gate Broker to isolated Dedicated Worker plugins that have no
+            DOM and no network access.
+          </desc>
+          <defs>
+            <marker id="arrow-end" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"></path>
+            </marker>
+            <marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#57534e"></path>
+            </marker>
+          </defs>
+
+          <!-- Zone 1: Host Document -->
+          <rect x="14" y="20" width="268" height="226" rx="8" fill="#ffffff" stroke="#cfc8b8" stroke-width="1.5"></rect>
+          <text x="30" y="46" font-family="Inter, sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" fill="#57534e">HOST ORIGIN · MAIN THREAD</text>
+          <text x="30" y="68" font-family="Newsreader, serif" font-size="18" font-weight="600" fill="#161614">Host Document + 3 Slots</text>
+
+          <rect x="30" y="84" width="236" height="36" rx="5" fill="#faf8f4" stroke="#e4dfd3"></rect>
+          <text x="42" y="106" font-family="JetBrains Mono, monospace" font-size="12" fill="#161614">slot: header-badge (badge)</text>
+
+          <rect x="30" y="128" width="236" height="36" rx="5" fill="#faf8f4" stroke="#e4dfd3"></rect>
+          <text x="42" y="150" font-family="JetBrains Mono, monospace" font-size="12" fill="#161614">slot: sidebar-metrics (stat-list)</text>
+
+          <rect x="30" y="172" width="236" height="36" rx="5" fill="#faf8f4" stroke="#e4dfd3"></rect>
+          <text x="42" y="194" font-family="JetBrains Mono, monospace" font-size="12" fill="#161614">slot: inspector-cards (note-cards)</text>
+
+          <text x="30" y="230" font-family="Inter, sans-serif" font-size="11" fill="#166534">DOM built via createElement + textContent (0 innerHTML)</text>
+
+          <!-- Arrows Left <-> Center -->
+          <line x1="286" y1="98" x2="328" y2="98" stroke="#57534e" stroke-width="1.5" marker-end="url(#arrow-muted)"></line>
+          <text x="290" y="88" font-family="JetBrains Mono, monospace" font-size="10" fill="#57534e">doc</text>
+
+          <line x1="330" y1="168" x2="288" y2="168" stroke="#1d4ed8" stroke-width="1.75" marker-end="url(#arrow-end)"></line>
+          <text x="288" y="158" font-family="JetBrains Mono, monospace" font-size="10" fill="#1d4ed8">patch</text>
+
+          <!-- Zone 2: Capability Gate Broker -->
+          <rect x="332" y="20" width="256" height="226" rx="8" fill="#18181b" stroke="#161614" stroke-width="1.5"></rect>
+          <text x="348" y="46" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" letter-spacing="0.06em" fill="#a1a1aa">CONTRACT BOUNDARY</text>
+          <text x="348" y="68" font-family="Newsreader, serif" font-size="18" font-weight="600" fill="#f4f4f5">Capability Gate Broker</text>
+
+          <rect x="348" y="84" width="224" height="38" rx="5" fill="#27272a" stroke="#3f3f46"></rect>
+          <text x="360" y="102" font-family="JetBrains Mono, monospace" font-size="11" fill="#93c5fd">validatePluginManifest()</text>
+          <text x="360" y="116" font-family="Inter, sans-serif" font-size="10" fill="#d4d4d8">Allowlisted capabilities + slot map</text>
+
+          <rect x="348" y="130" width="224" height="38" rx="5" fill="#27272a" stroke="#3f3f46"></rect>
+          <text x="360" y="148" font-family="JetBrains Mono, monospace" font-size="11" fill="#86efac">authorizePluginCall()</text>
+          <text x="360" y="162" font-family="Inter, sans-serif" font-size="10" fill="#d4d4d8">Blocks undeclared host:storage / dom</text>
+
+          <rect x="348" y="176" width="224" height="38" rx="5" fill="#27272a" stroke="#3f3f46"></rect>
+          <text x="360" y="194" font-family="JetBrains Mono, monospace" font-size="11" fill="#fca5a5">validateSlotPatch()</text>
+          <text x="360" y="208" font-family="Inter, sans-serif" font-size="10" fill="#d4d4d8">Typed JSON only; blocks &lt;script&gt; / HTML</text>
+
+          <text x="348" y="232" font-family="JetBrains Mono, monospace" font-size="10" fill="#a1a1aa">postMessage structured clone only</text>
+
+          <!-- Arrows Center <-> Right -->
+          <line x1="592" y1="98" x2="634" y2="98" stroke="#57534e" stroke-width="1.5" marker-end="url(#arrow-muted)"></line>
+          <text x="596" y="88" font-family="JetBrains Mono, monospace" font-size="10" fill="#57534e">init</text>
+
+          <line x1="636" y1="168" x2="594" y2="168" stroke="#1d4ed8" stroke-width="1.75" marker-end="url(#arrow-end)"></line>
+          <text x="594" y="158" font-family="JetBrains Mono, monospace" font-size="10" fill="#1d4ed8">msg</text>
+
+          <!-- Zone 3: Isolated Worker Plugins -->
+          <rect x="638" y="20" width="268" height="226" rx="8" fill="#ffffff" stroke="#cfc8b8" stroke-width="1.5" stroke-dasharray="5 3"></rect>
+          <text x="654" y="46" font-family="Inter, sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" fill="#57534e">ISOLATED DEDICATED WORKERS</text>
+          <text x="654" y="68" font-family="Newsreader, serif" font-size="18" font-weight="600" fill="#161614">Worker Plugins</text>
+
+          <rect x="654" y="84" width="236" height="40" rx="5" fill="#faf8f4" stroke="#e4dfd3"></rect>
+          <text x="666" y="102" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">/plugins/word-metrics.js</text>
+          <text x="666" y="117" font-family="JetBrains Mono, monospace" font-size="10" fill="#57534e">CSP: connect-src 'none'</text>
+
+          <rect x="654" y="132" width="236" height="40" rx="5" fill="#faf8f4" stroke="#e4dfd3"></rect>
+          <text x="666" y="150" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">/plugins/link-linter.js</text>
+          <text x="666" y="165" font-family="JetBrains Mono, monospace" font-size="10" fill="#57534e">CSP: connect-src 'none'</text>
+
+          <rect x="654" y="180" width="236" height="38" rx="5" fill="#faf8f4" stroke="#e4dfd3"></rect>
+          <text x="666" y="198" font-family="JetBrains Mono, monospace" font-size="11" fill="#1d4ed8">blob:... (Live Custom Module)</text>
+          <text x="666" y="211" font-family="JetBrains Mono, monospace" font-size="10" fill="#57534e">worker-src 'self' blob:</text>
+
+          <text x="654" y="233" font-family="Inter, sans-serif" font-size="11" fill="#991b1b">No DOM · No localStorage · No window</text>
+        </svg>
+        <figcaption>
+          Plugins execute in separate Dedicated Worker threads and cannot read the host DOM or storage.
+          All cross-boundary frames pass through <code>slot-contract.js</code> before reaching any UI slot.
+        </figcaption>
+      </figure>
+
+      <section class="try-section" aria-labelledby="try-heading">
+        <h2 id="try-heading">3 Things To Try</h2>
+        <ol class="try-grid">
+          <li class="try-card">
+            <div class="try-card-body">
+              <h3>1. Load Built-ins &amp; Edit Draft</h3>
+              <p>
+                Ensure both Dedicated Workers are mounted and edit the Host Draft below to watch
+                <code>header-badge</code>, <code>sidebar-metrics</code>, and <code>inspector-cards</code>
+                recompute live.
+              </p>
+            </div>
+            <div class="try-actions">
+              <button type="button" id="try-mount-all" class="btn btn-primary">Mount Both Built-ins</button>
+              <button type="button" id="try-lint-draft" class="btn btn-secondary">Load Lint Draft</button>
+            </div>
+          </li>
+
+          <li class="try-card">
+            <div class="try-card-body">
+              <h3>2. Trigger Undeclared Call &amp; XSS Patch</h3>
+              <p>
+                Instruct <code>link-linter.js</code> to request undeclared <code>host:storage</code> or
+                emit a <code>&lt;script&gt;</code> patch. The gate rejects both and logs the blocks below.
+              </p>
+            </div>
+            <div class="try-actions">
+              <button type="button" id="try-probe-storage" class="btn btn-danger">Probe host:storage</button>
+              <button type="button" id="try-probe-xss" class="btn btn-danger">Probe &lt;script&gt; Patch</button>
+            </div>
+          </li>
+
+          <li class="try-card">
+            <div class="try-card-body">
+              <h3>3. Author &amp; Spawn Blob Worker</h3>
+              <p>
+                Modify the JavaScript module in the Custom Plugin Editor and spawn it via
+                <code>new Worker(blobUrl, { type: "module" })</code> to extend the shell live.
+              </p>
+            </div>
+            <div class="try-actions">
+              <button type="button" id="try-spawn-custom" class="btn btn-primary">Spawn Blob Worker</button>
+            </div>
+          </li>
+        </ol>
+      </section>
+    </section>
+
+    <section class="host-shell" aria-labelledby="shell-heading">
+      <div class="host-shell-header">
+        <div>
+          <p class="eyebrow">Interactive Host Shell</p>
+          <h2 id="shell-heading">Draft Workspace &amp; Declared Slots</h2>
+        </div>
+        <div class="slot-frame slot-frame-header" aria-labelledby="slot-header-label">
+          <span id="slot-header-label" class="slot-tag">slot:header-badge · schema:badge</span>
+          <div id="slot-header-badge" class="slot-header-mount" aria-live="polite">
+            <span class="slot-empty">No header-badge patch mounted</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="workspace-grid">
+        <div class="workspace-main">
+          <section class="panel" aria-labelledby="draft-editor-heading">
+            <div class="panel-header">
+              <h3 id="draft-editor-heading">Host Draft Document</h3>
+              <div class="panel-actions">
+                <button type="button" id="preset-lint-btn" class="btn btn-secondary btn-sm">Sample Draft (With Lints)</button>
+                <button type="button" id="preset-clean-btn" class="btn btn-secondary btn-sm">Clean Draft</button>
+              </div>
+            </div>
+            <p class="panel-hint">
+              Edits dispatch <code>doc:updated</code> over <code>postMessage</code> only to mounted
+              Workers whose manifest declares <code>read:doc</code>.
+            </p>
+            <div class="field-group">
+              <label for="doc-title">Document Title</label>
+              <input id="doc-title" type="text" value="Isolating Browser Extensions with Capability-Gated Workers">
+            </div>
+            <div class="field-group">
+              <label for="doc-body">Markdown Draft Body</label>
+              <textarea id="doc-body" rows="9"></textarea>
+            </div>
+          </section>
+
+          <section class="panel slot-panel" aria-labelledby="slot-inspector-heading">
+            <div class="panel-header">
+              <h3 id="slot-inspector-heading">Declared Slot: <code>inspector-cards</code></h3>
+              <span class="slot-tag">capability: slot:inspector-cards · type: note-cards</span>
+            </div>
+            <div id="slot-inspector-cards" class="slot-cards-mount" aria-live="polite">
+              <p class="slot-empty">Mount <code>link-linter.js</code> or a custom plugin to populate this slot.</p>
+            </div>
+          </section>
+
+          <section class="panel" aria-labelledby="custom-editor-heading">
+            <div class="panel-header">
+              <h3 id="custom-editor-heading">Custom Live Plugin Editor (<code>Blob</code> Worker)</h3>
+              <div class="panel-actions">
+                <button type="button" id="load-starter-template" class="btn btn-secondary btn-sm">Starter Template</button>
+                <button type="button" id="load-attack-template" class="btn btn-secondary btn-sm">Attack Probe Template</button>
+              </div>
+            </div>
+            <p class="panel-hint">
+              Source is packaged via <code>new Blob([source], { type: "text/javascript" })</code> and
+              executed inside <code>new Worker(blobUrl, { type: "module" })</code> under
+              <code>worker-src 'self' blob:</code>.
+            </p>
+            <div class="field-group">
+              <label for="custom-plugin-code">Plugin ES Module Source</label>
+              <textarea id="custom-plugin-code" class="mono-editor" rows="15" spellcheck="false"></textarea>
+            </div>
+            <div class="editor-controls">
+              <button type="button" id="spawn-custom-btn" class="btn btn-primary">Spawn Blob Worker</button>
+              <button type="button" id="terminate-custom-btn" class="btn btn-secondary" disabled>Terminate Blob Worker</button>
+              <span id="custom-plugin-status" class="status-inline" aria-live="polite">Idle · not spawned</span>
+            </div>
+          </section>
+        </div>
+
+        <aside class="workspace-sidebar" aria-label="Telemetry and plugin controls">
+          <section class="panel slot-panel" aria-labelledby="slot-metrics-heading">
+            <div class="panel-header">
+              <h3 id="slot-metrics-heading">Declared Slot: <code>sidebar-metrics</code></h3>
+              <span class="slot-tag">type: stat-list</span>
+            </div>
+            <div id="slot-sidebar-metrics" class="slot-metrics-mount" aria-live="polite">
+              <p class="slot-empty">Mount <code>word-metrics.js</code> or a custom plugin to populate this slot.</p>
+            </div>
+          </section>
+
+          <section class="panel" aria-labelledby="registry-heading">
+            <div class="panel-header">
+              <h3 id="registry-heading">Built-in Worker Plugins</h3>
+              <span class="slot-tag">origin: /plugins/*</span>
+            </div>
+            <div id="builtin-plugin-list" class="plugin-list"></div>
+          </section>
+
+          <section class="panel" aria-labelledby="active-workers-heading">
+            <div class="panel-header">
+              <h3 id="active-workers-heading">Mounted Worker Threads</h3>
+              <span id="active-worker-count" class="slot-tag">0 active</span>
+            </div>
+            <div id="active-workers-list" class="worker-ledger">
+              <p class="slot-empty">No worker threads running.</p>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </section>
+
+    <section class="inspector-section" aria-labelledby="wire-inspector-heading">
+      <div class="inspector-header">
+        <div>
+          <p class="eyebrow">Runtime &amp; HTTP Telemetry</p>
+          <h2 id="wire-inspector-heading">Wire &amp; Capability Gate Inspector</h2>
+        </div>
+        <div class="inspector-counters" id="gate-counters">
+          <span class="counter-pill counter-allow">Allowed: <strong id="count-allowed">0</strong></span>
+          <span class="counter-pill counter-deny">Blocked: <strong id="count-blocked">0</strong></span>
+        </div>
+      </div>
+
+      <div class="accordion-stack">
+        <details name="wire" open>
+          <summary>Live Message Wire &amp; Capability Gate Log</summary>
+          <div class="details-body">
+            <div class="wire-toolbar">
+              <div class="wire-filters" role="group" aria-label="Filter wire events">
+                <button type="button" id="filter-all-btn" class="btn btn-secondary btn-sm is-active">All Frames</button>
+                <button type="button" id="filter-blocked-btn" class="btn btn-secondary btn-sm">Blocked Only</button>
+              </div>
+              <button type="button" id="clear-log-btn" class="btn btn-secondary btn-sm">Clear Log</button>
+            </div>
+            <pre class="code-view wire-log" id="wire-log" tabindex="0"><code id="wire-log-code">Waiting for Worker frames...</code></pre>
+          </div>
+        </details>
+
+        <details name="wire">
+          <summary>HTTP Response Headers &amp; Worker CSP Enforcement</summary>
+          <div class="details-body">
+            <div class="wire-toolbar">
+              <p class="panel-hint-dark">
+                Live response headers inspected via <code>HEAD</code>/<code>GET</code> requests to
+                <code>/</code>, <code>/api/plugins</code>, <code>/plugins/word-metrics.js</code>, and <code>/plugins/link-linter.js</code>.
+              </p>
+              <button type="button" id="refresh-headers-btn" class="btn btn-secondary btn-sm">Refresh Live Headers</button>
+            </div>
+            <pre class="code-view" id="http-headers-view" tabindex="0"><code id="http-headers-code">Inspecting HTTP response headers...</code></pre>
+          </div>
+        </details>
+
+        <details name="wire">
+          <summary>Slot Contract Manifest &amp; Typed Patch Schema (/api/plugins)</summary>
+          <div class="details-body">
+            <pre class="code-view" id="contract-schema-view" tabindex="0"><code id="contract-schema-code">Loading contract schema from /api/plugins...</code></pre>
+          </div>
+        </details>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
