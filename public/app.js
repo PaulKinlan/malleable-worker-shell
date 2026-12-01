@@ -4,6 +4,7 @@ import {
   validatePluginManifest,
   validateSlotPatch,
 } from "/lib/slot-contract.js";
+import { highlightElement } from "/lib/syntax-highlight.js";
 
 const SAMPLE_LINT_DRAFT = {
   title: "Isolating Browser Extensions with Capability-Gated Workers",
@@ -296,7 +297,9 @@ function renderWireLog() {
       } catch {
         serialized = String(evt.payload);
       }
-      line.appendChild(el("div", "wire-payload", serialized));
+      const payloadNode = el("div", "wire-payload");
+      highlightElement(payloadNode, serialized, "json");
+      line.appendChild(payloadNode);
     }
     fragment.appendChild(line);
   }
@@ -881,7 +884,7 @@ async function refreshLiveHeaders() {
 
       if (target.path === "/api/plugins" && res.ok) {
         const contractJson = await res.json();
-        contractSchemaCodeEl.textContent = JSON.stringify(contractJson, null, 2);
+        highlightElement(contractSchemaCodeEl, JSON.stringify(contractJson, null, 2), "json");
       }
     } catch (err) {
       blocks.push(
@@ -890,7 +893,7 @@ async function refreshLiveHeaders() {
     }
   }
 
-  httpHeadersCodeEl.textContent = blocks.join("\n\n");
+  highlightElement(httpHeadersCodeEl, blocks.join("\n\n"), "wire");
 }
 
 function wireEventsListeners() {
@@ -986,7 +989,14 @@ function wireEventsListeners() {
   });
 }
 
+function highlightStaticCodeBlocks() {
+  for (const codeEl of document.querySelectorAll("pre.blueprint-code code")) {
+    highlightElement(codeEl, undefined, codeEl.dataset?.lang || "js");
+  }
+}
+
 function init() {
+  highlightStaticCodeBlocks();
   docTitleInput.value = SAMPLE_LINT_DRAFT.title;
   docBodyTextarea.value = SAMPLE_LINT_DRAFT.text;
   customCodeTextarea.value = CUSTOM_STARTER_TEMPLATE;

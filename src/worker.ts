@@ -182,7 +182,18 @@ export default {
       }
 
       if (env?.ASSETS) {
-        return await env.ASSETS.fetch(request);
+        const assetResponse = await env.ASSETS.fetch(request);
+        const headers = new Headers(assetResponse.headers);
+        headers.set("Content-Security-Policy", HOST_SHELL_CSP);
+        headers.set("X-Content-Type-Options", "nosniff");
+        headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+        headers.set("Cache-Control", "no-cache");
+        headers.delete("X-Frame-Options");
+        return new Response(request.method === "HEAD" ? null : assetResponse.body, {
+          status: assetResponse.status,
+          statusText: assetResponse.statusText,
+          headers,
+        });
       }
 
       return jsonResponse({ error: "Not found", path: pathname }, 404);

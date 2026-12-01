@@ -302,6 +302,24 @@ test("Edge Worker serves /, /api/plugins, and /plugins/*.js with strict CSP head
     mockEnv
   );
   assert.equal(methodDenied.status, 405);
+
+  const staticCss = await worker.fetch(
+    new Request("https://malleable.example/styles.css"),
+    {
+      ASSETS: {
+        async fetch() {
+          return new Response("body {}", {
+            status: 200,
+            headers: { "Content-Type": "text/css; charset=utf-8" },
+          });
+        },
+      },
+    }
+  );
+  assert.equal(staticCss.status, 200);
+  assert.equal(staticCss.headers.get("cache-control"), "no-cache");
+  assert.equal(staticCss.headers.get("content-security-policy"), HOST_SHELL_CSP);
+  assert.equal(staticCss.headers.get("x-frame-options"), null);
 });
 
 test("Client runtime files contain zero innerHTML or unsafe DOM HTML sinks", async () => {

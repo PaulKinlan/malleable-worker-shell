@@ -13,7 +13,7 @@
   },
   "include": [
     "src/**/*.ts",
-    "public/lib/slot-contract.js",
-    "public/lib/slot-contract.d.ts"
+    "public/lib/**/*.js",
+    "public/lib/**/*.d.ts"
   ]
 }
