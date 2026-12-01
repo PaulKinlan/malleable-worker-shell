@@ -343,6 +343,13 @@
         <span class="blueprint-eyebrow">Developer Code &amp; Future of Web Development</span>
         <h2>What You Actually Write With This Pattern</h2>
         <p class="blueprint-intro">Executing user-authored and generated UI extensions inside Dedicated and Blob Workers that publish schema-validated JSON patches into host-controlled slots.</p>
+        <div class="blueprint-files" aria-label="Real implementation source files">
+          <span class="blueprint-files-label">Real source files:</span>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/malleable-worker-shell/blob/main/public/index.html" target="_blank" rel="noopener noreferrer">public/index.html</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/malleable-worker-shell/blob/main/public/lib/slot-contract.js" target="_blank" rel="noopener noreferrer">public/lib/slot-contract.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/malleable-worker-shell/blob/main/public/app.js" target="_blank" rel="noopener noreferrer">public/app.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/malleable-worker-shell/blob/main/src/worker.ts" target="_blank" rel="noopener noreferrer">src/worker.ts</a>
+        </div>
       </div>
       <div class="blueprint-compare">
         <div class="blueprint-col">
@@ -372,6 +379,41 @@ self.postMessage({
 });</code></pre>
         </div>
       </div>
+      <details class="blueprint-details blueprint-setup" open>
+        <summary>Complete Page Setup: Real Definition, HTML Markup &amp; Wiring</summary>
+        <p class="blueprint-setup-note">Host slot mounts and Blob editor controls in <code>public/index.html</code>, full <code>DECLARED_SLOTS</code> and <code>RESTRICTED_CAPABILITIES</code> contracts in <code>public/lib/slot-contract.js</code>, built-in worker manifest from <code>src/plugin-sources.ts</code>, <code>Blob</code> Worker creation in <code>public/app.js</code>, and <code>worker-src 'self' blob:</code> CSP in <code>src/worker.ts</code>.</p>
+        <pre class="code-view blueprint-code" tabindex="0"><code>&lt;!-- 1. Page HTML Setup (public/index.html) --&gt;
+&lt;script type="module" src="/app.js"&gt;&lt;/script&gt;
+&lt;div id="slot-header-badge" class="slot-header-mount" aria-live="polite"&gt;&lt;/div&gt;
+&lt;div id="slot-inspector-cards" class="slot-cards-mount" aria-live="polite"&gt;&lt;/div&gt;
+&lt;div id="slot-sidebar-metrics" class="slot-metrics-mount" aria-live="polite"&gt;&lt;/div&gt;
+&lt;textarea id="custom-plugin-code" class="mono-editor" rows="15"&gt;&lt;/textarea&gt;
+&lt;button type="button" id="spawn-custom-btn" class="btn btn-primary"&gt;Spawn Blob Worker&lt;/button&gt;
+
+// 2. Concrete Slot Contract &amp; Built-in Plugin Manifest (public/lib/slot-contract.js + src/plugin-sources.ts)
+export const DECLARED_SLOTS = Object.freeze({
+  "header-badge": Object.freeze({ id: "header-badge", label: "header-badge", title: "Header Badge Slot", allowedPatchType: "badge", capability: "slot:header-badge", description: "Compact status indicator in the host document header." }),
+  "sidebar-metrics": Object.freeze({ id: "sidebar-metrics", label: "sidebar-metrics", title: "Sidebar Metrics Slot", allowedPatchType: "stat-list", capability: "slot:sidebar-metrics", description: "Structured metric rows in the right-hand telemetry sidebar." }),
+  "inspector-cards": Object.freeze({ id: "inspector-cards", label: "inspector-cards", title: "Inspector Cards Slot", allowedPatchType: "note-cards", capability: "slot:inspector-cards", description: "Diagnostic cards mounted below the host draft editor." }),
+});
+export const RESTRICTED_CAPABILITIES = Object.freeze(["host:storage", "host:dom", "host:network", "host:secrets"]);
+export const MANIFEST = {
+  id: "word-metrics",
+  name: "Word &amp; Readability Metrics",
+  version: "1.0.0",
+  capabilities: ["slot:header-badge", "slot:sidebar-metrics", "read:doc"],
+  slots: ["header-badge", "sidebar-metrics"],
+};
+
+// 3. Page Bootstrap &amp; Edge Worker Wiring (public/app.js + src/worker.ts)
+const blob = new Blob([customCodeTextarea.value], { type: "text/javascript" });
+const blobUrl = URL.createObjectURL(blob);
+const worker = new Worker(blobUrl, { type: "module" });
+worker.addEventListener("message", (event) =&gt; handleWorkerMessage("custom-blob", event.data));
+// handleWorkerMessage() validates plugin:ready via validatePluginManifest() and patches via validateSlotPatch()
+// src/worker.ts sets HOST_SHELL_CSP ("default-src 'self'; script-src 'self'; ... worker-src 'self' blob:; ...")
+// and serves /plugins/*.js with PLUGIN_WORKER_CSP ("default-src 'none'; script-src 'self'; connect-src 'none';")</code></pre>
+      </details>
       <details class="blueprint-details" open>
         <summary>Core Plumbing Required Today (Browser + Edge / Protocol Contract)</summary>
         <pre class="code-view blueprint-code" tabindex="0"><code>// Host CSP (src/worker.ts): worker-src 'self' blob:; script-src 'self'
