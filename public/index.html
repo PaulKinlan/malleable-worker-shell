@@ -44,6 +44,23 @@
         capability gate before the host renders plain text nodes.
       </p>
 
+      <section class="why-callout" aria-label="Why this lab exists and what it is useful for">
+        <div class="why-callout-grid">
+          <div class="why-callout-item">
+            <span class="why-label">Why this exists</span>
+            <p>Letting third-party or generated plugins run directly inside the main browser window exposes cookies, storage, and arbitrary DOM mutation.</p>
+          </div>
+          <div class="why-callout-item">
+            <span class="why-label">What it is good for</span>
+            <p>Extending a web app safely inside networkless Dedicated and Blob Workers whose UI updates are restricted to typed JSON slot patches validated by the host.</p>
+          </div>
+          <div class="why-callout-item">
+            <span class="why-label">What to try first</span>
+            <p>Click <strong>Mount Both Built-ins</strong>, trigger the blocked <strong>Probe host:storage</strong> or <strong>Probe &lt;script&gt; Patch</strong> checks, and click <strong>Spawn Blob Worker</strong> to run a custom live Blob Worker plugin.</p>
+          </div>
+        </div>
+      </section>
+
       <div class="concept-grid">
         <article class="concept-card">
           <h2>1. The Problem</h2>
