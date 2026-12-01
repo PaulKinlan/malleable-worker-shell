@@ -338,6 +338,72 @@
       </div>
     </section>
 
+    <section class="dev-blueprint" aria-label="Developer code and future of web development blueprint">
+      <div class="blueprint-header">
+        <span class="blueprint-eyebrow">Developer Code &amp; Future of Web Development</span>
+        <h2>What You Actually Write With This Pattern</h2>
+        <p class="blueprint-intro">Executing user-authored and generated UI extensions inside Dedicated and Blob Workers that publish schema-validated JSON patches into host-controlled slots.</p>
+      </div>
+      <div class="blueprint-compare">
+        <div class="blueprint-col">
+          <span class="blueprint-col-label blueprint-label-today">Today's pattern (the friction)</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code>// Extension script injected directly into host window (today's risk)
+const script = document.createElement("script");
+script.textContent = generatedPluginCode;
+document.head.appendChild(script);
+// Runs with ambient access to:
+// - document.cookie and window.localStorage
+// - fetch() using origin credentials
+// - unrestricted DOM tree mutations across the page</code></pre>
+        </div>
+        <div class="blueprint-col">
+          <span class="blueprint-col-label blueprint-label-future">With this pattern (what you author)</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code>// Isolated Worker plugin (/plugins/word-metrics.js or Blob Worker)
+export const MANIFEST = {
+  id: "word-metrics",
+  version: "1.0.0",
+  capabilities: ["slot:header-badge", "slot:sidebar-metrics", "read:doc"],
+  slots: ["header-badge", "sidebar-metrics"],
+};
+self.postMessage({
+  type: "plugin:patch",
+  slotId: "header-badge",
+  patch: { type: "badge", label: "Word Metrics", value: "42 words", tone: "ok" },
+});</code></pre>
+        </div>
+      </div>
+      <details class="blueprint-details" open>
+        <summary>Core Plumbing Required Today (Browser + Edge / Protocol Contract)</summary>
+        <pre class="code-view blueprint-code" tabindex="0"><code>// Host CSP (src/worker.ts): worker-src 'self' blob:; script-src 'self'
+// Worker CSP (PLUGIN_WORKER_CSP): default-src 'none'; script-src 'self'; connect-src 'none';
+const worker = new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })), {
+  type: "module",
+});
+// Host capability gate (public/lib/slot-contract.js + public/app.js):
+const auth = authorizePluginCall({ manifest: entry.manifest, capability: rawMsg.capability });
+// Denies RESTRICTED_CAPABILITIES: host:storage, host:dom, host:network, host:secrets
+const check = validateSlotPatch({ slotId: rawMsg.slotId, patch: rawMsg.patch, manifest: entry.manifest });
+if (check.allowed) {
+  slotState[rawMsg.slotId].set(pluginId, check.sanitizedPatch);
+  renderSlot(rawMsg.slotId); // DOM created via document.createElement + textContent only
+}</code></pre>
+      </details>
+      <div class="blueprint-shifts">
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">What disappears</span>
+          <p>Injecting extension <code>&lt;script&gt;</code> tags into the host <code>window</code> realm or accepting unvalidated HTML fragments across plugin boundaries.</p>
+        </div>
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">What becomes explicit</span>
+          <p><code>PLUGIN_WORKER_CSP</code> (<code>connect-src 'none'</code>), declared manifests checked by <code>validatePluginManifest()</code>, explicit <code>host:*</code> denials, and typed <code>DECLARED_SLOTS</code> patches.</p>
+        </div>
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">Platform gaps remaining</span>
+          <p>Worker <code>postMessage()</code> structured cloning adds latency for high-frequency frames, and <code>blob:</code> Workers still require host <code>worker-src 'self' blob:</code> allowances plus explicit <code>URL.revokeObjectURL()</code> lifecycle cleanup.</p>
+        </div>
+      </div>
+    </section>
+
     <section class="inspector-section" aria-labelledby="wire-inspector-heading">
       <div class="inspector-header">
         <div>
