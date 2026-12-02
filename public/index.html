@@ -13,15 +13,21 @@
 <body>
   <a href="#main-content" class="skip-link">Skip to workspace</a>
 
+  <div class="embed-bar" aria-label="Embedded lab status bar">
+    <span class="embed-bar-title">Malleable Worker Shell</span>
+    <span id="embed-worker-pill" class="slot-tag">0 workers active</span>
+    <a class="embed-standalone-link" href="/" target="_blank" rel="noopener noreferrer">Open standalone &#8599;</a>
+  </div>
+
   <header class="topbar">
     <div class="topbar-inner">
       <nav aria-label="Related essays" class="breadcrumbs">
         <a href="https://aifoc.us/" target="_blank" rel="noopener noreferrer">aifoc.us</a>
         <span aria-hidden="true">/</span>
         <a href="https://aifoc.us/extensible-web-apps/" target="_blank" rel="noopener noreferrer">extensible web apps</a>
-        <span aria-hidden="true">·</span>
+        <span aria-hidden="true">&middot;</span>
         <a href="https://aifoc.us/embedding/" target="_blank" rel="noopener noreferrer">embedding</a>
-        <span aria-hidden="true">·</span>
+        <span aria-hidden="true">&middot;</span>
         <a href="https://aifoc.us/elements/" target="_blank" rel="noopener noreferrer">elements</a>
       </nav>
       <div class="topbar-links">
@@ -34,14 +40,16 @@
 
   <main id="main-content" tabindex="-1" class="page-shell">
     <section class="hero">
-      <p class="eyebrow">Host Shell Prototype · Dedicated Workers + Typed Slot Contracts</p>
+      <p class="eyebrow">Host Shell Prototype &middot; Dedicated Workers, Opaque Iframe Sandbox &amp; Typed Slot Contracts</p>
       <h1>Malleable Worker Shell</h1>
       <p class="lede">
         A host document exposes three versioned UI slots (<code>header-badge</code>,
-        <code>sidebar-metrics</code>, and <code>inspector-cards</code>) to isolated
-        Dedicated Worker plugins. Plugins have no DOM, no storage, and no outbound
-        network access; every extension call and UI patch passes through an explicit
-        capability gate before the host renders plain text nodes.
+        <code>sidebar-metrics</code>, and <code>inspector-cards</code>) to Worker plugins.
+        Same-origin Dedicated Workers remove access to <code>window</code>, <code>document</code>, and
+        <code>localStorage</code>, while an opaque <code>&lt;iframe sandbox="allow-scripts"&gt;</code>
+        host is required to strip same-origin <code>indexedDB</code>, OPFS, <code>BroadcastChannel</code>,
+        and <code>blob:</code> network inheritance. Every capability grant, slot patch, and edit proposal
+        passes through a host-enforced gate and rate/timeout watchdog.
       </p>
 
       <section class="why-callout" aria-label="Problem statement and falsifiable hypothesis">
@@ -49,24 +57,26 @@
           <div class="why-callout-item">
             <span class="why-label">Problem &amp; Hypothesis</span>
             <p>
-              Running user-written or model-generated plugins inside the main <code>window</code> exposes cookies,
-              storage, and arbitrary DOM mutation. Executing plugins inside networkless Dedicated and Blob URL Workers
-              that emit typed JSON slot patches keeps apps extensible without exposing host origin state.
+              Running user-authored or model-generated plugins in the main <code>window</code> exposes DOM,
+              cookies, and ambient APIs. Moving plugin execution into capability-attenuated Workers (with an
+              opaque sandboxed iframe for untrusted <code>blob:</code> code) and typed JSON slot contracts
+              bounds execution without exposing direct DOM sinks.
             </p>
           </div>
           <div class="why-callout-item">
             <span class="why-label">Confirm Signal</span>
             <p>
-              Valid Worker plugins populate declared slots cleanly while undeclared <code>host:*</code> calls, network
-              egress under strict worker CSP (<code>connect-src 'none'</code>), and raw HTML/<code>&lt;script&gt;</code>
-              patches fail closed and appear in the Capability Gate log.
+              Valid plugins populate declared slots under host-attenuated capability grants while undeclared
+              <code>host:*</code> calls, HTML/<code>&lt;script&gt;</code> patches, runaway floods/loops, and
+              opaque-sandbox <code>fetch</code>/<code>indexedDB</code>/OPFS probes fail closed in the logs.
             </p>
           </div>
           <div class="why-callout-item">
             <span class="why-label">Falsify Signal</span>
             <p>
-              Plugin authoring hits expressiveness limits when visual interactions must serialize through declarative
-              JSON slot schemas rather than direct DOM APIs.
+              Interactive plugin controls incur serialization and confirmation overhead when every UI click
+              must round-trip through declarative <code>slot:action</code> and <code>plugin:propose-edit</code>
+              structured-clone frames rather than direct DOM mutations.
             </p>
           </div>
         </div>
@@ -74,6 +84,7 @@
 
       <nav class="lab-jump-bar" aria-label="Quick section navigation">
         <a class="jump-pill jump-pill-demo" href="#live-demo">&#9654; Live Worker Shell</a>
+        <a class="jump-pill jump-pill-demo" href="#isolation-matrix-panel">Isolation Reality Matrix</a>
         <a class="jump-pill jump-pill-code" href="#developer-code">&lt;/&gt; How This Is Set Up</a>
       </nav>
     </section>
@@ -85,43 +96,46 @@
       <ol class="try-grid">
         <li class="try-card">
           <div class="try-card-body">
-            <h3>1. Load Built-ins &amp; Edit Draft</h3>
+            <h3>1. Edit Draft &amp; Round-Trip a Slot Action</h3>
             <p>
-              Ensure both Dedicated Workers are mounted and edit the Host Draft below to watch
-              <code>header-badge</code>, <code>sidebar-metrics</code>, and <code>inspector-cards</code>
-              recompute live.
+              Mount both built-in Workers, load the lint draft, and click an action button inside
+              <code>inspector-cards</code> to measure the <code>slot:action</code> &rarr;
+              <code>plugin:propose-edit</code> round-trip (<code>falsify_signal</code>).
             </p>
           </div>
           <div class="try-actions">
-            <button type="button" id="try-mount-all" class="btn btn-primary">Mount Both Built-ins</button>
+            <button type="button" id="try-mount-all" class="btn btn-primary">Mount Built-ins</button>
             <button type="button" id="try-lint-draft" class="btn btn-secondary">Load Lint Draft</button>
           </div>
         </li>
 
         <li class="try-card">
           <div class="try-card-body">
-            <h3>2. Trigger Undeclared Call &amp; XSS Patch</h3>
+            <h3>2. Probe Isolation Reality &amp; Capability Gate</h3>
             <p>
-              Instruct <code>link-linter.js</code> to request undeclared <code>host:storage</code> or
-              emit a <code>&lt;script&gt;</code> patch. The gate rejects both and logs the blocks below.
+              Run the live 3-mode isolation matrix (<code>fetch</code>, <code>indexedDB</code>, OPFS,
+              <code>BroadcastChannel</code>) or trigger <code>host:storage</code> and
+              <code>&lt;script&gt;</code> patch rejections.
             </p>
           </div>
           <div class="try-actions">
+            <button type="button" id="try-run-matrix" class="btn btn-primary">Run Isolation Matrix</button>
             <button type="button" id="try-probe-storage" class="btn btn-danger">Probe host:storage</button>
-            <button type="button" id="try-probe-xss" class="btn btn-danger">Probe &lt;script&gt; Patch</button>
+            <button type="button" id="try-probe-xss" class="btn btn-danger">Probe &lt;script&gt;</button>
           </div>
         </li>
 
         <li class="try-card">
           <div class="try-card-body">
-            <h3>3. Author &amp; Spawn Blob Worker</h3>
+            <h3>3. Attenuate Grants &amp; Trigger Watchdog</h3>
             <p>
-              Modify the JavaScript module in the Custom Plugin Editor and spawn it via
-              <code>new Worker(blobUrl, { type: "module" })</code> to extend the shell live.
+              Toggle capability checkboxes in the Host Manifest Review Card before spawning a custom
+              Worker (same-origin or opaque iframe), then test flood/timeout auto-termination.
             </p>
           </div>
           <div class="try-actions">
-            <button type="button" id="try-spawn-custom" class="btn btn-primary">Spawn Blob Worker</button>
+            <button type="button" id="try-spawn-custom" class="btn btn-primary">Spawn Reviewed Worker</button>
+            <button type="button" id="try-probe-flood" class="btn btn-danger">Probe Flood Watchdog</button>
           </div>
         </li>
       </ol>
@@ -134,7 +148,7 @@
           <h2 id="shell-heading">Draft Workspace &amp; Declared Slots</h2>
         </div>
         <div class="slot-frame slot-frame-header" aria-labelledby="slot-header-label">
-          <span id="slot-header-label" class="slot-tag">slot:header-badge · schema:badge</span>
+          <span id="slot-header-label" class="slot-tag">slot:header-badge &middot; schema:badge</span>
           <div id="slot-header-badge" class="slot-header-mount" aria-live="polite">
             <span class="slot-empty">No header-badge patch mounted</span>
           </div>
@@ -153,7 +167,8 @@
             </div>
             <p class="panel-hint">
               Edits dispatch <code>doc:updated</code> over <code>postMessage</code> only to mounted
-              Workers whose manifest declares <code>read:doc</code>.
+              Workers holding a host-approved <code>read:doc</code> grant. TypeScript generics like
+              <code>Array&lt;string&gt;</code> and <code>Map&lt;string, number&gt;</code> pass plain-text validation.
             </p>
             <div class="field-group">
               <label for="doc-title">Document Title</label>
@@ -168,34 +183,142 @@
           <section class="panel slot-panel" aria-labelledby="slot-inspector-heading">
             <div class="panel-header">
               <h3 id="slot-inspector-heading">Declared Slot: <code>inspector-cards</code></h3>
-              <span class="slot-tag">capability: slot:inspector-cards · type: note-cards</span>
+              <span class="slot-tag">capability: slot:inspector-cards &middot; type: note-cards</span>
             </div>
+            <div id="slot-proposal-mount" class="proposal-bar" hidden aria-live="polite"></div>
             <div id="slot-inspector-cards" class="slot-cards-mount" aria-live="polite">
               <p class="slot-empty">Mount <code>link-linter.js</code> or a custom plugin to populate this slot.</p>
             </div>
           </section>
 
-          <section class="panel" aria-labelledby="custom-editor-heading">
+          <section id="isolation-matrix-panel" class="panel" aria-labelledby="matrix-heading">
             <div class="panel-header">
-              <h3 id="custom-editor-heading">Custom Live Plugin Editor (<code>Blob</code> Worker)</h3>
+              <div>
+                <p class="eyebrow">Empirical Runtime Comparison</p>
+                <h3 id="matrix-heading">Worker Isolation Reality Matrix</h3>
+              </div>
               <div class="panel-actions">
-                <button type="button" id="load-starter-template" class="btn btn-secondary btn-sm">Starter Template</button>
-                <button type="button" id="load-attack-template" class="btn btn-secondary btn-sm">Attack Probe Template</button>
+                <button type="button" id="run-isolation-matrix-btn" class="btn btn-primary btn-sm">Run Live Isolation Probe (All 3 Modes)</button>
               </div>
             </div>
             <p class="panel-hint">
-              Source is packaged via <code>new Blob([source], { type: "text/javascript" })</code> and
-              executed inside <code>new Worker(blobUrl, { type: "module" })</code> under
-              <code>worker-src 'self' blob:</code>.
+              Same-origin Dedicated Workers hide <code>window</code>, <code>document</code>, and
+              <code>localStorage</code>, but retain ambient same-origin access to <code>indexedDB</code>,
+              OPFS (<code>navigator.storage.getDirectory()</code>), and <code>BroadcastChannel</code>.
+              Additionally, a same-origin <code>blob:</code> Worker inherits the host document's CSP
+              (<code>connect-src 'self'</code>), not <code>PLUGIN_WORKER_CSP</code>. Hosting a
+              <code>blob:</code> Worker inside an opaque <code>&lt;iframe sandbox="allow-scripts"&gt;</code>
+              served at <code>/sandbox-worker-host</code> with <code>connect-src 'none'</code> closes all four gaps.
             </p>
+            <div class="editor-controls">
+              <span id="isolation-matrix-status" class="status-inline" aria-live="polite">Click "Run Live Isolation Probe" to execute live checks in all 3 Worker hosting modes.</span>
+            </div>
+            <div class="table-wrap">
+              <table class="reality-table" aria-describedby="matrix-heading">
+                <thead>
+                  <tr>
+                    <th scope="col">Browser Boundary Probe</th>
+                    <th scope="col">Built-in HTTP Worker<br><code>/plugins/*</code> (<code>connect-src 'none'</code>)</th>
+                    <th scope="col">Same-Origin Blob Worker<br><code>blob:</code> (inherits host <code>connect-src 'self'</code>)</th>
+                    <th scope="col">Opaque-Iframe Blob Worker<br><code>/sandbox-worker-host</code> (<code>origin: null</code>)</th>
+                  </tr>
+                </thead>
+                <tbody id="isolation-matrix-body">
+                  <tr>
+                    <th scope="row"><code>self.location.origin</code></th>
+                    <td class="matrix-cell-pending">Pending probe</td>
+                    <td class="matrix-cell-pending">Pending probe</td>
+                    <td class="matrix-cell-pending">Pending probe</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><code>document</code> / <code>localStorage</code></th>
+                    <td class="matrix-cell-pending">Pending probe</td>
+                    <td class="matrix-cell-pending">Pending probe</td>
+                    <td class="matrix-cell-pending">Pending probe</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><code>fetch("/api/plugins")</code></th>
+                    <td class="matrix-cell-pending">Pending probe</td>
+                    <td class="matrix-cell-pending">Pending probe</td>
+                    <td class="matrix-cell-pending">Pending probe</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><code>indexedDB.open()</code></th>
+                    <td class="matrix-cell-pending">Pending probe</td>
+                    <td class="matrix-cell-pending">Pending probe</td>
+                    <td class="matrix-cell-pending">Pending probe</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">OPFS <code>storage.getDirectory()</code></th>
+                    <td class="matrix-cell-pending">Pending probe</td>
+                    <td class="matrix-cell-pending">Pending probe</td>
+                    <td class="matrix-cell-pending">Pending probe</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><code>BroadcastChannel</code> &rarr; Host</th>
+                    <td class="matrix-cell-pending">Pending probe</td>
+                    <td class="matrix-cell-pending">Pending probe</td>
+                    <td class="matrix-cell-pending">Pending probe</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel" aria-labelledby="custom-editor-heading">
+            <div class="panel-header">
+              <h3 id="custom-editor-heading">Custom Live Plugin Editor &amp; Watchdog</h3>
+              <div class="panel-actions">
+                <button type="button" id="load-starter-template" class="btn btn-secondary btn-sm">Starter Template</button>
+                <button type="button" id="load-attack-template" class="btn btn-secondary btn-sm">Attack Probe Template</button>
+                <button type="button" id="load-watchdog-template" class="btn btn-secondary btn-sm">Watchdog Probe Template</button>
+              </div>
+            </div>
+            <p class="panel-hint">
+              Inspect requested capabilities in the Host Manifest Review Card and toggle grants before
+              spawning. Watchdog enforces a sliding-window frame cap (<code>40 frames / 1000ms</code>)
+              and execution deadline (<code>1500ms</code>) with automatic <code>worker.terminate()</code>.
+            </p>
+
+            <section id="custom-review-card" class="review-card" aria-labelledby="review-card-heading">
+              <div class="review-card-head">
+                <div>
+                  <span class="why-label">Host Manifest Review &amp; Capability Attenuation</span>
+                  <h4 id="review-card-heading" class="review-card-title">Pending source inspection</h4>
+                </div>
+                <span id="review-manifest-badge" class="slot-tag">static preview</span>
+              </div>
+              <p id="review-manifest-meta" class="review-meta"></p>
+              <div id="review-restricted-warning" class="review-warning" hidden></div>
+
+              <div class="review-mode-row">
+                <label for="custom-host-mode" class="review-label">Worker Isolation Mode</label>
+                <select id="custom-host-mode" class="review-select">
+                  <option value="opaque-iframe">Opaque-Iframe Blob Worker (&lt;iframe sandbox="allow-scripts"&gt;, origin: null, connect-src 'none')</option>
+                  <option value="same-origin-blob">Same-Origin Blob Worker (blob:, inherits host connect-src 'self')</option>
+                </select>
+              </div>
+
+              <fieldset class="cap-toggle-fieldset">
+                <legend>Host-Enforced Capability Grants (overrides plugin MANIFEST)</legend>
+                <div id="custom-cap-toggles" class="cap-toggle-grid"></div>
+              </fieldset>
+              <p id="custom-grant-summary" class="review-meta"></p>
+            </section>
+
             <div class="field-group">
               <label for="custom-plugin-code">Plugin ES Module Source</label>
               <textarea id="custom-plugin-code" class="mono-editor" rows="15" spellcheck="false"></textarea>
             </div>
             <div class="editor-controls">
-              <button type="button" id="spawn-custom-btn" class="btn btn-primary">Spawn Blob Worker</button>
-              <button type="button" id="terminate-custom-btn" class="btn btn-secondary" disabled>Terminate Blob Worker</button>
-              <span id="custom-plugin-status" class="status-inline" aria-live="polite">Idle · not spawned</span>
+              <button type="button" id="spawn-custom-btn" class="btn btn-primary">Approve &amp; Spawn Worker</button>
+              <button type="button" id="terminate-custom-btn" class="btn btn-secondary" disabled>Terminate Custom Worker</button>
+              <button type="button" id="probe-flood-btn" class="btn btn-danger btn-sm">Probe Message Flood</button>
+              <button type="button" id="probe-cpu-timeout-btn" class="btn btn-danger btn-sm">Probe CPU Timeout</button>
+            </div>
+            <div class="editor-status-row">
+              <span id="custom-plugin-status" class="status-inline" aria-live="polite">Idle &middot; not spawned</span>
+              <span id="watchdog-status-pill" class="slot-tag">Watchdog: 40 frames/s &middot; 1500ms timeout</span>
             </div>
           </section>
         </div>
@@ -265,7 +388,9 @@
             <div class="wire-toolbar">
               <p class="panel-hint-dark">
                 Live response headers inspected via <code>HEAD</code>/<code>GET</code> requests to
-                <code>/</code>, <code>/api/plugins</code>, <code>/plugins/word-metrics.js</code>, and <code>/plugins/link-linter.js</code>.
+                <code>/</code>, <code>/api/plugins</code>, <code>/plugins/word-metrics.js</code>,
+                <code>/plugins/link-linter.js</code>, <code>/sandbox-worker-host</code>, and
+                <code>/sandbox-worker-host.js</code>.
               </p>
               <button type="button" id="refresh-headers-btn" class="btn btn-secondary btn-sm">Refresh Live Headers</button>
             </div>
@@ -282,106 +407,105 @@
       </div>
     </section>
 
-    <figure class="diagram-figure">
-      <svg
-        class="arch-svg"
-        viewBox="0 0 920 268"
-        role="img"
-        aria-labelledby="arch-title arch-desc"
-      >
-        <title id="arch-title">Malleable Worker Shell Trust Boundary Architecture</title>
-        <desc id="arch-desc">
-          Host Document with three versioned slots communicates through a central
-          Capability Gate Broker to isolated Dedicated Worker plugins that have no
-          DOM and no network access.
-        </desc>
-        <defs>
-          <marker id="arrow-end" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"></path>
-          </marker>
-          <marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#57534e"></path>
-          </marker>
-        </defs>
+    <figure class="diagram-card" aria-labelledby="arch-title">
+      <div class="arch-head">
+        <span class="arch-kicker">Architecture</span>
+        <span id="arch-title" class="arch-heading">Capability-gated Worker slots &amp; opaque sandbox isolation boundary</span>
+      </div>
 
-        <rect x="14" y="20" width="268" height="226" rx="8" fill="#ffffff" stroke="#cfc8b8" stroke-width="1.5"></rect>
-        <text x="30" y="46" font-family="Inter, sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" fill="#57534e">HOST ORIGIN · MAIN THREAD</text>
-        <text x="30" y="68" font-family="Newsreader, serif" font-size="18" font-weight="600" fill="#161614">Host Document + 3 Slots</text>
+      <div class="arch-origin-zone">
+        <div class="arch-zone-label">Host Origin &middot; Main Thread Owns All DOM &amp; Capability Grants</div>
+        <div class="arch-flow">
+          <section class="arch-node arch-node-client" aria-label="Host document and declared slots">
+            <span class="arch-node-tag">Host Shell</span>
+            <h3 class="arch-node-title">Host Document + 3 Slots</h3>
+            <ul class="arch-bullets">
+              <li><code>header-badge</code> (<code>badge</code>)</li>
+              <li><code>sidebar-metrics</code> (<code>stat-list</code>)</li>
+              <li><code>inspector-cards</code> (<code>note-cards</code> + typed actions)</li>
+            </ul>
+            <p class="arch-footnote">DOM built via <code>createElement</code> + <code>textContent</code> only (0 <code>innerHTML</code>).</p>
+          </section>
 
-        <rect x="30" y="84" width="236" height="36" rx="5" fill="#faf8f4" stroke="#e4dfd3"></rect>
-        <text x="42" y="106" font-family="JetBrains Mono, monospace" font-size="12" fill="#161614">slot: header-badge (badge)</text>
+          <div class="arch-connector" aria-hidden="true">
+            <span class="arch-edge-label">doc / patch</span>
+            <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+              <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
 
-        <rect x="30" y="128" width="236" height="36" rx="5" fill="#faf8f4" stroke="#e4dfd3"></rect>
-        <text x="42" y="150" font-family="JetBrains Mono, monospace" font-size="12" fill="#161614">slot: sidebar-metrics (stat-list)</text>
+          <section class="arch-node arch-node-broker" aria-label="Capability Gate Broker">
+            <span class="arch-node-tag">Contract Boundary</span>
+            <h3 class="arch-node-title">Capability Gate &amp; Watchdog <code class="arch-inline-file">slot-contract.js</code></h3>
+            <ol class="arch-steps">
+              <li><code>validatePluginManifest()</code> + Host Review Card <code>attenuateManifest()</code></li>
+              <li><code>authorizePluginCall()</code> blocks undeclared &amp; <code>host:*</code> calls</li>
+              <li><code>validateSlotPatch()</code> &amp; <code>validateEditProposal()</code> reject HTML/script markup while allowing <code>Array&lt;string&gt;</code></li>
+              <li><code>worker-watchdog.js</code> terminates floods (&gt;40 frames/s) &amp; CPU hangs (&gt;1500ms)</li>
+            </ol>
+            <p class="arch-footnote">Structured clone <code>postMessage</code> / <code>MessageChannel</code> only.</p>
+          </section>
 
-        <rect x="30" y="172" width="236" height="36" rx="5" fill="#faf8f4" stroke="#e4dfd3"></rect>
-        <text x="42" y="194" font-family="JetBrains Mono, monospace" font-size="12" fill="#161614">slot: inspector-cards (note-cards)</text>
+          <div class="arch-connector" aria-hidden="true">
+            <span class="arch-edge-label">Worker RPC</span>
+            <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+              <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
 
-        <text x="30" y="230" font-family="Inter, sans-serif" font-size="11" fill="#166534">DOM built via createElement + textContent (0 innerHTML)</text>
+          <div class="arch-outcomes" aria-label="Worker hosting modes">
+            <section class="arch-node arch-node-allow" aria-label="Opaque iframe Blob Worker">
+              <span class="arch-status arch-status-allow">Full Isolation</span>
+              <h3 class="arch-node-title">Opaque-Iframe Blob Worker</h3>
+              <code class="arch-code-pill arch-code-allow">&lt;iframe src="/sandbox-worker-host" sandbox="allow-scripts"&gt;</code>
+              <div class="arch-chip-row" aria-label="Opaque sandbox guarantees">
+                <span class="arch-chip">origin: null</span>
+                <span class="arch-chip">connect-src 'none'</span>
+                <span class="arch-chip">No IDB / OPFS / BC</span>
+              </div>
+            </section>
 
-        <line x1="286" y1="98" x2="328" y2="98" stroke="#57534e" stroke-width="1.5" marker-end="url(#arrow-muted)"></line>
-        <text x="290" y="88" font-family="JetBrains Mono, monospace" font-size="10" fill="#57534e">doc</text>
+            <section class="arch-node arch-node-deny" aria-label="Same-origin Workers">
+              <span class="arch-status arch-status-deny">Same-Origin Trade-off</span>
+              <h3 class="arch-node-title">HTTP &amp; Same-Origin Blob Workers</h3>
+              <code class="arch-code-pill arch-code-deny">/plugins/*.js &middot; blob:&lt;origin&gt;</code>
+              <p class="arch-note">No DOM or <code>localStorage</code>, but same-origin Workers retain <code>indexedDB</code>, OPFS, and <code>BroadcastChannel</code>; same-origin <code>blob:</code> inherits host <code>connect-src 'self'</code>.</p>
+            </section>
+          </div>
+        </div>
+      </div>
 
-        <line x1="330" y1="168" x2="288" y2="168" stroke="#1d4ed8" stroke-width="1.75" marker-end="url(#arrow-end)"></line>
-        <text x="288" y="158" font-family="JetBrains Mono, monospace" font-size="10" fill="#1d4ed8">patch</text>
+      <section class="arch-worker-bar" aria-label="Cloudflare Edge Worker">
+        <div class="arch-worker-head">
+          <h3 class="arch-worker-title">Cloudflare Edge Worker <code class="arch-inline-file">src/worker.ts</code></h3>
+          <span class="arch-worker-badge">Network Edge</span>
+        </div>
+        <p class="arch-worker-desc">
+          Serves <code>/</code> (<code>HOST_SHELL_CSP</code>), <code>/api/plugins</code> (<code>API_RESPONSE_CSP</code>),
+          <code>/plugins/*.js</code> (<code>PLUGIN_WORKER_CSP</code>: <code>connect-src 'none'</code>), and
+          <code>/sandbox-worker-host</code> + <code>/sandbox-worker-host.js</code> (opaque-origin Blob Worker host with
+          <code>connect-src 'none'</code> and CORS/CORP headers for <code>Origin: null</code>).
+        </p>
+      </section>
 
-        <rect x="332" y="20" width="256" height="226" rx="8" fill="#18181b" stroke="#161614" stroke-width="1.5"></rect>
-        <text x="348" y="46" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" letter-spacing="0.06em" fill="#a1a1aa">CONTRACT BOUNDARY</text>
-        <text x="348" y="68" font-family="Newsreader, serif" font-size="18" font-weight="600" fill="#f4f4f5">Capability Gate Broker</text>
-
-        <rect x="348" y="84" width="224" height="38" rx="5" fill="#27272a" stroke="#3f3f46"></rect>
-        <text x="360" y="102" font-family="JetBrains Mono, monospace" font-size="11" fill="#93c5fd">validatePluginManifest()</text>
-        <text x="360" y="116" font-family="Inter, sans-serif" font-size="10" fill="#d4d4d8">Allowlisted capabilities + slot map</text>
-
-        <rect x="348" y="130" width="224" height="38" rx="5" fill="#27272a" stroke="#3f3f46"></rect>
-        <text x="360" y="148" font-family="JetBrains Mono, monospace" font-size="11" fill="#86efac">authorizePluginCall()</text>
-        <text x="360" y="162" font-family="Inter, sans-serif" font-size="10" fill="#d4d4d8">Blocks undeclared host:storage / dom</text>
-
-        <rect x="348" y="176" width="224" height="38" rx="5" fill="#27272a" stroke="#3f3f46"></rect>
-        <text x="360" y="194" font-family="JetBrains Mono, monospace" font-size="11" fill="#fca5a5">validateSlotPatch()</text>
-        <text x="360" y="208" font-family="Inter, sans-serif" font-size="10" fill="#d4d4d8">Typed JSON only; blocks &lt;script&gt; / HTML</text>
-
-        <text x="348" y="232" font-family="JetBrains Mono, monospace" font-size="10" fill="#a1a1aa">postMessage structured clone only</text>
-
-        <line x1="592" y1="98" x2="634" y2="98" stroke="#57534e" stroke-width="1.5" marker-end="url(#arrow-muted)"></line>
-        <text x="596" y="88" font-family="JetBrains Mono, monospace" font-size="10" fill="#57534e">init</text>
-
-        <line x1="636" y1="168" x2="594" y2="168" stroke="#1d4ed8" stroke-width="1.75" marker-end="url(#arrow-end)"></line>
-        <text x="594" y="158" font-family="JetBrains Mono, monospace" font-size="10" fill="#1d4ed8">msg</text>
-
-        <rect x="638" y="20" width="268" height="226" rx="8" fill="#ffffff" stroke="#cfc8b8" stroke-width="1.5" stroke-dasharray="5 3"></rect>
-        <text x="654" y="46" font-family="Inter, sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" fill="#57534e">ISOLATED DEDICATED WORKERS</text>
-        <text x="654" y="68" font-family="Newsreader, serif" font-size="18" font-weight="600" fill="#161614">Worker Plugins</text>
-
-        <rect x="654" y="84" width="236" height="40" rx="5" fill="#faf8f4" stroke="#e4dfd3"></rect>
-        <text x="666" y="102" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">/plugins/word-metrics.js</text>
-        <text x="666" y="117" font-family="JetBrains Mono, monospace" font-size="10" fill="#57534e">CSP: connect-src 'none'</text>
-
-        <rect x="654" y="132" width="236" height="40" rx="5" fill="#faf8f4" stroke="#e4dfd3"></rect>
-        <text x="666" y="150" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">/plugins/link-linter.js</text>
-        <text x="666" y="165" font-family="JetBrains Mono, monospace" font-size="10" fill="#57534e">CSP: connect-src 'none'</text>
-
-        <rect x="654" y="180" width="236" height="38" rx="5" fill="#faf8f4" stroke="#e4dfd3"></rect>
-        <text x="666" y="198" font-family="JetBrains Mono, monospace" font-size="11" fill="#1d4ed8">blob:... (Live Custom Module)</text>
-        <text x="666" y="211" font-family="JetBrains Mono, monospace" font-size="10" fill="#57534e">worker-src 'self' blob:</text>
-
-        <text x="654" y="233" font-family="Inter, sans-serif" font-size="11" fill="#991b1b">No DOM · No localStorage · No window</text>
-      </svg>
       <figcaption>
-        Plugins execute in separate Dedicated Worker threads and cannot read the host DOM or storage.
-        All cross-boundary frames pass through <code>slot-contract.js</code> before reaching any UI slot.
+        All cross-boundary frames pass through <code>slot-contract.js</code> and <code>worker-watchdog.js</code> before
+        reaching any host UI slot. The Isolation Reality Matrix empirically separates what same-origin Dedicated Workers
+        block from what requires an opaque sandboxed iframe.
       </figcaption>
     </figure>
 
     <section id="developer-code" class="dev-blueprint" aria-label="How this lab is set up">
       <div class="blueprint-header">
         <span class="blueprint-eyebrow">How This Is Set Up</span>
-        <h2>In-Window Script Injection vs. Capability-Gated Workers</h2>
-        <p class="blueprint-intro">Executing user-authored and generated UI extensions inside Dedicated and Blob Workers that publish schema-validated JSON patches into host-controlled slots.</p>
+        <h2>In-Window Script Injection vs. Capability-Attenuated Workers</h2>
+        <p class="blueprint-intro">Executing user-authored and generated UI extensions inside Dedicated, Blob, and Opaque-Iframe Workers with host capability attenuation, typed JSON slot patches, and flood/CPU watchdogs.</p>
         <div class="blueprint-files" aria-label="Implementation source files">
           <span class="blueprint-files-label">Source files:</span>
           <a class="blueprint-file-link" href="https://github.com/PaulKinlan/malleable-worker-shell/blob/main/public/index.html" target="_blank" rel="noopener noreferrer">public/index.html</a>
           <a class="blueprint-file-link" href="https://github.com/PaulKinlan/malleable-worker-shell/blob/main/public/lib/slot-contract.js" target="_blank" rel="noopener noreferrer">public/lib/slot-contract.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/malleable-worker-shell/blob/main/public/lib/worker-watchdog.js" target="_blank" rel="noopener noreferrer">public/lib/worker-watchdog.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/malleable-worker-shell/blob/main/public/sandbox-worker-host.js" target="_blank" rel="noopener noreferrer">public/sandbox-worker-host.js</a>
           <a class="blueprint-file-link" href="https://github.com/PaulKinlan/malleable-worker-shell/blob/main/public/app.js" target="_blank" rel="noopener noreferrer">public/app.js</a>
           <a class="blueprint-file-link" href="https://github.com/PaulKinlan/malleable-worker-shell/blob/main/src/worker.ts" target="_blank" rel="noopener noreferrer">src/worker.ts</a>
         </div>
@@ -395,81 +519,67 @@ const script = document.createElement("script");
 script.textContent = generatedPluginCode;
 document.head.appendChild(script);
 // Runs with ambient access to:
-// - document.cookie and window.localStorage
+// - document.cookie, window.localStorage, indexedDB, OPFS
 // - fetch() using origin credentials
 // - unrestricted DOM tree mutations across the page</code></pre>
         </div>
         <div class="blueprint-col">
-          <span class="blueprint-col-label blueprint-label-future">Isolated Worker + typed slot patch (this lab)</span>
-          <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// Isolated Worker plugin (/plugins/word-metrics.js or Blob Worker)
-export const MANIFEST = {
-  id: "word-metrics",
-  name: "Word &amp; Readability Metrics",
-  version: "1.0.0",
-  capabilities: ["slot:header-badge", "slot:sidebar-metrics", "read:doc"],
-  slots: ["header-badge", "sidebar-metrics"],
-};
-self.postMessage({
-  type: "plugin:patch",
-  slotId: "header-badge",
-  patch: { type: "badge", label: "Word Metrics", value: "42 words", tone: "ok" },
-});</code></pre>
+          <span class="blueprint-col-label blueprint-label-future">Opaque-sandbox Worker + host attenuation (this lab)</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// Host attenuates capabilities regardless of plugin MANIFEST
+const grant = attenuateManifest(validatedManifest, hostSelectedGrants);
+// Opaque &lt;iframe src="/sandbox-worker-host" sandbox="allow-scripts"&gt;
+// spawns Blob Worker under origin: "null" + connect-src 'none'
+iframe.contentWindow.postMessage(
+  { type: "sandbox:boot", source },
+  "*",
+  [channel.port2]
+);</code></pre>
         </div>
       </div>
 
       <details class="blueprint-details blueprint-setup" open>
-        <summary>Page Markup, Slot Contract &amp; Blob Worker Wiring</summary>
-        <p class="blueprint-setup-note">Matches <code>public/index.html</code>, <code>public/lib/slot-contract.js</code>, <code>src/plugin-sources.ts</code>, <code>public/app.js</code>, and <code>src/worker.ts</code>.</p>
-        <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">&lt;!-- 1. Host Slot Mounts &amp; Blob Editor (public/index.html) --&gt;
-&lt;script type="module" src="/app.js"&gt;&lt;/script&gt;
+        <summary>Page Markup, Slot Contract, Opaque Sandbox &amp; Watchdog Wiring</summary>
+        <p class="blueprint-setup-note">Matches <code>public/index.html</code>, <code>public/lib/slot-contract.js</code>, <code>public/lib/worker-watchdog.js</code>, <code>public/sandbox-worker-host.js</code>, <code>public/app.js</code>, and <code>src/worker.ts</code>.</p>
+        <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">&lt;!-- 1. Host Slot Mounts &amp; Opaque Sandbox Route (public/index.html + src/worker.ts) --&gt;
 &lt;div id="slot-header-badge" class="slot-header-mount" aria-live="polite"&gt;&lt;/div&gt;
 &lt;div id="slot-inspector-cards" class="slot-cards-mount" aria-live="polite"&gt;&lt;/div&gt;
 &lt;div id="slot-sidebar-metrics" class="slot-metrics-mount" aria-live="polite"&gt;&lt;/div&gt;
-&lt;textarea id="custom-plugin-code" class="mono-editor" rows="15"&gt;&lt;/textarea&gt;
-&lt;button type="button" id="spawn-custom-btn" class="btn btn-primary"&gt;Spawn Blob Worker&lt;/button&gt;
+&lt;!-- /sandbox-worker-host loads external /sandbox-worker-host.js with connect-src 'none' --&gt;
 
-// 2. Slot Registry &amp; Restricted Capabilities (public/lib/slot-contract.js)
-export const DECLARED_SLOTS = Object.freeze({
-  "header-badge": Object.freeze({ id: "header-badge", allowedPatchType: "badge", capability: "slot:header-badge" }),
-  "sidebar-metrics": Object.freeze({ id: "sidebar-metrics", allowedPatchType: "stat-list", capability: "slot:sidebar-metrics" }),
-  "inspector-cards": Object.freeze({ id: "inspector-cards", allowedPatchType: "note-cards", capability: "slot:inspector-cards" }),
-});
-export const RESTRICTED_CAPABILITIES = Object.freeze(["host:storage", "host:dom", "host:network", "host:secrets"]);
+// 2. Host Capability Attenuation &amp; Edit Proposal Validation (public/lib/slot-contract.js)
+const attenuated = attenuateManifest(check.normalizedManifest, selectedHostGrants);
+const patchCheck = validateSlotPatch({ slotId, patch, manifest: attenuated.attenuatedManifest });
+const editCheck = validateEditProposal({ proposal, manifest: attenuated.attenuatedManifest });
 
-// 3. Blob Worker Boot &amp; CSP Boundaries (public/app.js + src/worker.ts)
-const blob = new Blob([customCodeTextarea.value], { type: "text/javascript" });
-const blobUrl = URL.createObjectURL(blob);
-const worker = new Worker(blobUrl, { type: "module" });
-worker.addEventListener("message", (event) =&gt; handleWorkerMessage("custom-blob", event.data));
-// src/worker.ts: HOST_SHELL_CSP sets worker-src 'self' blob:;
-// /plugins/*.js sets PLUGIN_WORKER_CSP: "default-src 'none'; script-src 'self'; connect-src 'none';"</code></pre>
+// 3. Sliding-Window Rate Limiter &amp; CPU Timeout Watchdog (public/lib/worker-watchdog.js)
+const limiter = createMessageRateLimiter({ maxMessages: 40, windowMs: 1000 });
+const watchdog = createExecutionWatchdog({ timeoutMs: 1500, onTimeout: (reason) =&gt; terminateWorker(slotKey, reason) });</code></pre>
       </details>
 
       <details class="blueprint-details">
-        <summary>Capability Gate &amp; Slot Patch Validation Contract</summary>
-        <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// public/app.js + public/lib/slot-contract.js
-const auth = authorizePluginCall({ manifest: entry.manifest, capability: rawMsg.capability });
-// Denies RESTRICTED_CAPABILITIES: host:storage, host:dom, host:network, host:secrets
-
-const check = validateSlotPatch({ slotId: rawMsg.slotId, patch: rawMsg.patch, manifest: entry.manifest });
-if (check.allowed &amp;&amp; check.sanitizedPatch) {
-  slotState[rawMsg.slotId].set(pluginId, check.sanitizedPatch);
-  renderSlot(rawMsg.slotId); // Renders plain DOM nodes via createElement + textContent only
+        <summary>Capability Gate &amp; Slot Action Round-Trip Contract</summary>
+        <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// Host renders typed card.action button; click round-trips via postMessage:
+worker.postMessage({ type: "slot:action", slotId: "inspector-cards", actionId, payload, requestId, doc });
+// Worker responds with typed proposal (cannot mutate host textarea directly):
+// { type: "plugin:propose-edit", requestId, proposal: { actionId, summary, find, replace } }
+const check = validateEditProposal({ proposal, manifest: entry.manifest });
+if (check.allowed &amp;&amp; check.sanitizedProposal) {
+  renderProposalConfirmation(check.sanitizedProposal, measuredRttMs, totalBytes);
 }</code></pre>
       </details>
 
       <div class="blueprint-shifts">
         <div class="blueprint-shift-card">
           <span class="blueprint-shift-label">What is removed</span>
-          <p>Injecting extension <code>&lt;script&gt;</code> tags into the host <code>window</code> realm or accepting unvalidated HTML fragments across plugin boundaries.</p>
+          <p>Injecting extension <code>&lt;script&gt;</code> tags into the host <code>window</code> realm, self-granted manifests, and unvalidated HTML fragments across plugin boundaries.</p>
         </div>
         <div class="blueprint-shift-card">
           <span class="blueprint-shift-label">What is enforced explicitly</span>
-          <p><code>PLUGIN_WORKER_CSP</code> (<code>connect-src 'none'</code>), manifests checked by <code>validatePluginManifest()</code>, explicit <code>host:*</code> denials, and typed <code>DECLARED_SLOTS</code> patches.</p>
+          <p>Host-attenuated capability grants, opaque-origin iframe sandboxing for <code>blob:</code> Workers, typed slot patches/edit proposals, and sliding-window rate + execution timeout watchdogs.</p>
         </div>
         <div class="blueprint-shift-card">
           <span class="blueprint-shift-label">Platform limits tested</span>
-          <p>Worker <code>postMessage()</code> structured cloning adds latency for high-frequency frames, and <code>blob:</code> Workers require host <code>worker-src 'self' blob:</code> plus explicit <code>URL.revokeObjectURL()</code> cleanup.</p>
+          <p>Same-origin Workers retain <code>indexedDB</code>/OPFS/<code>BroadcastChannel</code>; same-origin <code>blob:</code> inherits host <code>connect-src 'self'</code>; every interactive slot click requires serialized round-trip messages and host confirmation.</p>
         </div>
       </div>
     </section>

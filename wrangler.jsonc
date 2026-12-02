@@ -7,6 +7,16 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/", "/index.html", "/styles.css", "/app.js", "/lib/*", "/plugins/*", "/api/*"]
+    "run_worker_first": [
+      "/",
+      "/index.html",
+      "/styles.css",
+      "/app.js",
+      "/sandbox-worker-host",
+      "/sandbox-worker-host.js",
+      "/lib/*",
+      "/plugins/*",
+      "/api/*"
+    ]
   }
 }

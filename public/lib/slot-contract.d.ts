@@ -24,6 +24,14 @@ export interface PluginManifest {
   slots?: readonly string[];
 }
 
+export type NormalizedManifest = Readonly<{
+  id: string;
+  name: string;
+  version: string;
+  capabilities: readonly AllowedCapability[];
+  slots: readonly SlotId[];
+}>;
+
 export interface BuiltinPluginDescriptor extends PluginManifest {
   entry: string;
   kind: "dedicated-worker";
@@ -51,11 +59,31 @@ export interface StatListPatch {
   items: readonly StatListItem[];
 }
 
+export interface NoteCardAction {
+  id: string;
+  label: string;
+  payload?: string;
+}
+
 export interface NoteCardItem {
   severity: CardSeverity;
   heading: string;
   body: string;
   meta?: string;
+  action?: NoteCardAction;
+}
+
+export interface EditProposal {
+  actionId: string;
+  summary: string;
+  find: string;
+  replace: string;
+}
+
+export interface EditProposalValidationResult {
+  allowed: boolean;
+  reason: string;
+  sanitizedProposal: Readonly<EditProposal> | null;
 }
 
 export interface NoteCardsPatch {
@@ -71,13 +99,29 @@ export interface ManifestValidationResult {
   valid: boolean;
   reason: string;
   errors: string[];
-  normalizedManifest: Readonly<{
-    id: string;
-    name: string;
-    version: string;
-    capabilities: readonly AllowedCapability[];
-    slots: readonly SlotId[];
-  }> | null;
+  normalizedManifest: NormalizedManifest | null;
+}
+
+export interface ManifestAttenuationResult {
+  allowed: boolean;
+  reason: string;
+  requestedCapabilities: string[];
+  grantedCapabilities: AllowedCapability[];
+  revokedCapabilities: AllowedCapability[];
+  attenuatedManifest: NormalizedManifest | null;
+}
+
+export interface ManifestPreviewResult {
+  found: boolean;
+  id: string;
+  name: string;
+  version: string;
+  capabilities: string[];
+  slots: string[];
+  requestedAllowed: AllowedCapability[];
+  requestedRestricted: RestrictedCapability[];
+  requestedUnknown: string[];
+  validation: ManifestValidationResult;
 }
 
 export interface CapabilityAuthResult {
@@ -145,6 +189,11 @@ export const BUILTIN_PLUGINS: readonly BuiltinPluginDescriptor[];
 
 export function hasDisallowedMarkup(value: string): boolean;
 export function validatePluginManifest(manifest: unknown): ManifestValidationResult;
+export function attenuateManifest(
+  manifest: unknown,
+  hostGrantedCapabilities: Iterable<string>
+): ManifestAttenuationResult;
+export function extractManifestPreview(source: string): ManifestPreviewResult;
 export function authorizePluginCall(input: {
   manifest: unknown;
   capability: string;
@@ -154,3 +203,7 @@ export function validateSlotPatch(input: {
   patch: unknown;
   manifest: unknown;
 }): SlotPatchValidationResult;
+export function validateEditProposal(input: {
+  proposal: unknown;
+  manifest: unknown;
+}): EditProposalValidationResult;

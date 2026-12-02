@@ -128,7 +128,9 @@ describe("CSP-safe syntax highlighter and security hygiene", () => {
   it("keeps client scripts, HTML, and worker free of unsafe HTML/script sinks", () => {
     const files = [
       "public/app.js",
+      "public/sandbox-worker-host.js",
       "public/lib/slot-contract.js",
+      "public/lib/worker-watchdog.js",
       "public/lib/syntax-highlight.js",
       "src/worker.ts",
     ];

@@ -3,7 +3,7 @@
  * Runs identically in the browser host shell, Cloudflare Worker, and Node tests.
  */
 
-export const CONTRACT_VERSION = "1.0.0";
+export const CONTRACT_VERSION = "1.1.0";
 
 export const PATCH_TYPES = Object.freeze({
   badge: Object.freeze({
@@ -88,7 +88,7 @@ export const BUILTIN_PLUGINS = Object.freeze([
     capabilities: Object.freeze(["slot:header-badge", "slot:sidebar-metrics", "read:doc"]),
     slots: Object.freeze(["header-badge", "sidebar-metrics"]),
     description:
-      "Computes word count, character totals, paragraph density, and reading time inside an isolated Dedicated Worker.",
+      "Computes word count, character totals, paragraph density, and reading time in a same-origin Dedicated Worker served with connect-src 'none'.",
     supportsProbe: false,
   }),
   Object.freeze({
@@ -100,7 +100,7 @@ export const BUILTIN_PLUGINS = Object.freeze([
     capabilities: Object.freeze(["slot:inspector-cards", "read:doc", "emit:lint"]),
     slots: Object.freeze(["inspector-cards"]),
     description:
-      "Audits insecure http:// links, bare URLs, generic anchor labels, and heading order; exposes a Test Undeclared Secret/Storage Request probe.",
+      "Audits insecure http:// links, bare URLs, generic anchor labels, and heading order; exposes capability, slot, XSS, and CSP fetch probes.",
     supportsProbe: true,
     probeLabel: "Test Undeclared Secret/Storage Request",
   }),
@@ -121,9 +121,31 @@ const FORBIDDEN_KEYS = new Set([
   "prototype",
 ]);
 
+/**
+ * Tracks frozen manifests already validated or attenuated by this module
+ * so authorizePluginCall and validateSlotPatch skip redundant re-validation.
+ * @type {WeakSet<object>}
+ */
+const VALIDATED_MANIFESTS = new WeakSet();
+
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,47}$/;
+const ACTION_ID_PATTERN = /^[a-z0-9][a-z0-9:_-]{1,47}$/;
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/;
-const HTML_TAG_PATTERN = /<\/?[a-zA-Z!/?][a-zA-Z0-9:-]*(?:\s[^>]*)?>?/;
+
+// Reject HTML comments, declarations, CDATA, processing instructions, closing tags,
+// dangerous/structural HTML tags, anchor tags, and any tag carrying HTML attributes,
+// while permitting plain technical prose and TypeScript generics such as
+// Array<string>, Map<string, number>, WeakMap<object, string>, and a <b.
+const HTML_COMMENT_OR_DECL_PATTERN = /<!--|<!(?:\s*[a-zA-Z[]|$)|<\?/;
+const HTML_CLOSING_TAG_PATTERN = /<\/\s*[a-zA-Z][a-zA-Z0-9:-]*\s*>?/;
+const DANGEROUS_HTML_TAG_PATTERN =
+  /<(?:script|iframe|img|svg|embed|style|link|meta|base|form|input|button|textarea|select|video|audio|source|canvas|body|head|html|div|marquee|math|template|frameset|frame|applet|noscript|xmp)(?=[\s/>]|$)/i;
+const OBJECT_TAG_PATTERN = /(?<![A-Za-z0-9_$])<object(?=[\s/>]|$)/i;
+const ANCHOR_TAG_PATTERN = /(?<![A-Za-z0-9_$])<a(?=\s|\/?>)/i;
+const SIMPLE_HTML_TAG_PATTERN =
+  /(?<![A-Za-z0-9_$])<(?:span|table|thead|tbody|tr|td|th|p|b|i|u|em|strong|h[1-6]|ul|ol|li|pre|code|br|hr|details|summary|dialog|section|article|header|footer|nav|main|aside|label|legend|fieldset|figure|figcaption|picture|slot|portal)\s*\/?>/i;
+const HTML_TAG_WITH_ATTR_PATTERN =
+  /(?<![A-Za-z0-9_$])<[a-zA-Z][a-zA-Z0-9:-]*\s+[a-zA-Z_:][a-zA-Z0-9_.:-]*\s*=/;
 const SCRIPT_SCHEME_PATTERN = /\b(?:javascript|vbscript)\s*:|\bdata\s*:\s*text\/html/i;
 const INLINE_HANDLER_PATTERN =
   /\bon(?:abort|blur|change|click|dblclick|error|focus|input|keydown|keypress|keyup|load|mousedown|mousemove|mouseout|mouseover|mouseup|reset|resize|scroll|select|submit|toggle|unload|pointerdown|animationstart)\s*=/i;
@@ -156,13 +178,20 @@ function findForbiddenKey(obj) {
 }
 
 /**
- * Detects HTML tags, script payloads, javascript: URIs, or inline event handlers.
+ * Detects HTML tags, script payloads, javascript: URIs, or inline event handlers
+ * without false-positives on TypeScript generics or comparison operators.
  * @param {string} value
  * @returns {boolean}
  */
 export function hasDisallowedMarkup(value) {
   if (typeof value !== "string") return true;
-  if (HTML_TAG_PATTERN.test(value)) return true;
+  if (HTML_COMMENT_OR_DECL_PATTERN.test(value)) return true;
+  if (HTML_CLOSING_TAG_PATTERN.test(value)) return true;
+  if (DANGEROUS_HTML_TAG_PATTERN.test(value)) return true;
+  if (OBJECT_TAG_PATTERN.test(value)) return true;
+  if (ANCHOR_TAG_PATTERN.test(value)) return true;
+  if (SIMPLE_HTML_TAG_PATTERN.test(value)) return true;
+  if (HTML_TAG_WITH_ATTR_PATTERN.test(value)) return true;
   if (SCRIPT_SCHEME_PATTERN.test(value)) return true;
   if (INLINE_HANDLER_PATTERN.test(value)) return true;
   return false;
@@ -180,6 +209,12 @@ function validatePlainString(raw, fieldName, minLen, maxLen) {
   if (typeof raw !== "string") {
     return { ok: false, reason: `Field "${fieldName}" must be a string.` };
   }
+  if (hasDisallowedMarkup(raw)) {
+    return {
+      ok: false,
+      reason: `Field "${fieldName}" contains disallowed HTML, script markup, or event handler syntax.`,
+    };
+  }
   const trimmed = raw.trim();
   if (trimmed.length < minLen || trimmed.length > maxLen) {
     return {
@@ -187,20 +222,25 @@ function validatePlainString(raw, fieldName, minLen, maxLen) {
       reason: `Field "${fieldName}" length must be between ${minLen} and ${maxLen} characters.`,
     };
   }
-  if (hasDisallowedMarkup(trimmed)) {
-    return {
-      ok: false,
-      reason: `Field "${fieldName}" contains disallowed HTML, script markup, or event handler syntax.`,
-    };
-  }
   return { ok: true, value: trimmed };
 }
+
+/**
+ * @typedef {Readonly<{
+ *   id: string,
+ *   name: string,
+ *   version: string,
+ *   capabilities: readonly import("./slot-contract.d.ts").AllowedCapability[],
+ *   slots: readonly import("./slot-contract.d.ts").SlotId[]
+ * }>} NormalizedManifest
+ */
 
 /**
  * Validates a plugin manifest against capability and slot declaration rules.
  * @param {unknown} manifest
  */
 export function validatePluginManifest(manifest) {
+  /** @type {string[]} */
   const errors = [];
   if (!isPlainObject(manifest)) {
     return {
@@ -239,6 +279,7 @@ export function validatePluginManifest(manifest) {
     errors.push('Manifest "version" must be a valid semver string (e.g. "1.0.0").');
   }
 
+  /** @type {import("./slot-contract.d.ts").AllowedCapability[]} */
   const normalizedCaps = [];
   if (!Array.isArray(manifest.capabilities) || manifest.capabilities.length === 0) {
     errors.push('Manifest "capabilities" must be a non-empty array.');
@@ -255,20 +296,23 @@ export function validatePluginManifest(manifest) {
         continue;
       }
       seen.add(trimmedCap);
-      if (RESTRICTED_CAPABILITY_SET.has(trimmedCap)) {
+      if (RESTRICTED_CAPABILITY_SET.has(/** @type {any} */ (trimmedCap))) {
         errors.push(
           `Restricted host capability "${trimmedCap}" cannot be declared by plugins.`
         );
         continue;
       }
-      if (!ALLOWED_CAPABILITY_SET.has(trimmedCap)) {
+      if (!ALLOWED_CAPABILITY_SET.has(/** @type {any} */ (trimmedCap))) {
         errors.push(`Unknown capability "${trimmedCap}" in manifest.`);
         continue;
       }
-      normalizedCaps.push(trimmedCap);
+      normalizedCaps.push(
+        /** @type {import("./slot-contract.d.ts").AllowedCapability} */ (trimmedCap)
+      );
     }
   }
 
+  /** @type {import("./slot-contract.d.ts").SlotId[]} */
   let normalizedSlots = [];
   if (manifest.slots !== undefined) {
     if (!Array.isArray(manifest.slots)) {
@@ -285,20 +329,23 @@ export function validatePluginManifest(manifest) {
           continue;
         }
         seenSlots.add(slotId);
-        const requiredCap = DECLARED_SLOTS[slotId].capability;
+        const typedSlotId = /** @type {import("./slot-contract.d.ts").SlotId} */ (slotId);
+        const requiredCap = DECLARED_SLOTS[typedSlotId].capability;
         if (!normalizedCaps.includes(requiredCap)) {
           errors.push(
             `Manifest declares slot "${slotId}" without capability "${requiredCap}".`
           );
         }
-        normalizedSlots.push(slotId);
+        normalizedSlots.push(typedSlotId);
       }
     }
   } else {
-    normalizedSlots = normalizedCaps
-      .filter((cap) => cap.startsWith("slot:"))
-      .map((cap) => cap.slice("slot:".length))
-      .filter((slotId) => Object.hasOwn(DECLARED_SLOTS, slotId));
+    normalizedSlots = /** @type {import("./slot-contract.d.ts").SlotId[]} */ (
+      normalizedCaps
+        .filter((cap) => cap.startsWith("slot:"))
+        .map((cap) => cap.slice("slot:".length))
+        .filter((slotId) => Object.hasOwn(DECLARED_SLOTS, slotId))
+    );
   }
 
   if (errors.length > 0 || !nameRes.ok) {
@@ -318,6 +365,7 @@ export function validatePluginManifest(manifest) {
     capabilities: Object.freeze(normalizedCaps),
     slots: Object.freeze(normalizedSlots),
   });
+  VALIDATED_MANIFESTS.add(normalizedManifest);
 
   return {
     allowed: true,
@@ -329,15 +377,222 @@ export function validatePluginManifest(manifest) {
 }
 
 /**
+ * Resolves a manifest without re-validating frozen manifests already produced
+ * by validatePluginManifest() or attenuateManifest().
+ * @param {unknown} manifest
+ * @returns {{ allowed: true, normalizedManifest: NormalizedManifest, reason: string } | { allowed: false, normalizedManifest: null, reason: string }}
+ */
+function resolveValidatedManifest(manifest) {
+  if (manifest && typeof manifest === "object" && VALIDATED_MANIFESTS.has(manifest)) {
+    return {
+      allowed: true,
+      normalizedManifest: /** @type {NormalizedManifest} */ (manifest),
+      reason: "Pre-validated manifest.",
+    };
+  }
+  const check = validatePluginManifest(manifest);
+  if (!check.allowed || !check.normalizedManifest) {
+    return {
+      allowed: false,
+      normalizedManifest: null,
+      reason: check.reason,
+    };
+  }
+  return {
+    allowed: true,
+    normalizedManifest: check.normalizedManifest,
+    reason: check.reason,
+  };
+}
+
+/**
+ * Applies host-side capability attenuation to a plugin manifest.
+ * Regardless of what capabilities the plugin requests, only capabilities in
+ * hostGrantedCapabilities remain active on the returned frozen manifest.
+ * @param {unknown} manifest
+ * @param {Iterable<string>} hostGrantedCapabilities
+ */
+export function attenuateManifest(manifest, hostGrantedCapabilities) {
+  const resolved = resolveValidatedManifest(manifest);
+  if (!resolved.allowed || !resolved.normalizedManifest) {
+    return {
+      allowed: false,
+      reason: `Manifest rejected: ${resolved.reason}`,
+      requestedCapabilities: /** @type {string[]} */ ([]),
+      grantedCapabilities: /** @type {import("./slot-contract.d.ts").AllowedCapability[]} */ ([]),
+      revokedCapabilities: /** @type {import("./slot-contract.d.ts").AllowedCapability[]} */ ([]),
+      attenuatedManifest: null,
+    };
+  }
+
+  const normalized = resolved.normalizedManifest;
+  const grantSet = new Set(
+    Array.from(hostGrantedCapabilities, (cap) => (typeof cap === "string" ? cap.trim() : ""))
+  );
+
+  const grantedCapabilities = normalized.capabilities.filter((cap) => grantSet.has(cap));
+  const revokedCapabilities = normalized.capabilities.filter((cap) => !grantSet.has(cap));
+  const effectiveSlots = normalized.slots.filter((slotId) =>
+    grantedCapabilities.includes(DECLARED_SLOTS[slotId].capability)
+  );
+
+  const attenuatedManifest = Object.freeze({
+    id: normalized.id,
+    name: normalized.name,
+    version: normalized.version,
+    capabilities: Object.freeze(grantedCapabilities),
+    slots: Object.freeze(effectiveSlots),
+  });
+  VALIDATED_MANIFESTS.add(attenuatedManifest);
+
+  const reason =
+    revokedCapabilities.length > 0
+      ? `Host attenuated "${normalized.id}": granted ${grantedCapabilities.length}/${normalized.capabilities.length} capabilities (revoked: ${revokedCapabilities.join(", ")}).`
+      : `Host granted all ${grantedCapabilities.length} requested capabilities for "${normalized.id}".`;
+
+  return {
+    allowed: true,
+    reason,
+    requestedCapabilities: [...normalized.capabilities],
+    grantedCapabilities,
+    revokedCapabilities,
+    attenuatedManifest,
+  };
+}
+
+/**
+ * Extracts a static preview of a plugin's MANIFEST object literal from source text
+ * without executing the source string.
+ * @param {string} source
+ */
+export function extractManifestPreview(source) {
+  const text = typeof source === "string" ? source : "";
+  const declMatch = /\bMANIFEST\s*=\s*\{/.exec(text);
+  if (!declMatch) {
+    return {
+      found: false,
+      id: "",
+      name: "",
+      version: "",
+      capabilities: /** @type {string[]} */ ([]),
+      slots: /** @type {string[]} */ ([]),
+      requestedAllowed: /** @type {import("./slot-contract.d.ts").AllowedCapability[]} */ ([]),
+      requestedRestricted: /** @type {import("./slot-contract.d.ts").RestrictedCapability[]} */ ([]),
+      requestedUnknown: /** @type {string[]} */ ([]),
+      validation: validatePluginManifest(null),
+    };
+  }
+
+  const openIdx = text.indexOf("{", declMatch.index);
+  let depth = 0;
+  let inString = "";
+  let escaped = false;
+  let closeIdx = -1;
+
+  for (let i = openIdx; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === "\\") {
+        escaped = true;
+        continue;
+      }
+      if (ch === inString) {
+        inString = "";
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      inString = ch;
+      continue;
+    }
+    if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        closeIdx = i;
+        break;
+      }
+    }
+  }
+
+  const block = closeIdx > openIdx ? text.slice(openIdx, closeIdx + 1) : text.slice(openIdx);
+
+  /** @param {string} key */
+  const readStringField = (key) => {
+    const re = new RegExp(`(?:["']?${key}["']?)\\s*:\\s*(["'])((?:\\\\.|(?!\\1).)*)\\1`);
+    const match = re.exec(block);
+    return match ? match[2] : "";
+  };
+
+  /** @param {string} key */
+  const readStringArrayField = (key) => {
+    const re = new RegExp(`(?:["']?${key}["']?)\\s*:\\s*\\[([\\s\\S]*?)\\]`);
+    const match = re.exec(block);
+    if (!match) return /** @type {string[]} */ ([]);
+    /** @type {string[]} */
+    const out = [];
+    const itemRe = /(["'])((?:\\.|(?!\1).)*)\1/g;
+    let itemMatch;
+    while ((itemMatch = itemRe.exec(match[1])) !== null) {
+      out.push(itemMatch[2]);
+    }
+    return out;
+  };
+
+  const id = readStringField("id");
+  const name = readStringField("name");
+  const version = readStringField("version");
+  const capabilities = readStringArrayField("capabilities");
+  const slots = readStringArrayField("slots");
+
+  const requestedAllowed = /** @type {import("./slot-contract.d.ts").AllowedCapability[]} */ (
+    capabilities.filter((cap) => ALLOWED_CAPABILITY_SET.has(/** @type {any} */ (cap)))
+  );
+  const requestedRestricted = /** @type {import("./slot-contract.d.ts").RestrictedCapability[]} */ (
+    capabilities.filter((cap) => RESTRICTED_CAPABILITY_SET.has(/** @type {any} */ (cap)))
+  );
+  const requestedUnknown = capabilities.filter(
+    (cap) =>
+      !ALLOWED_CAPABILITY_SET.has(/** @type {any} */ (cap)) &&
+      !RESTRICTED_CAPABILITY_SET.has(/** @type {any} */ (cap))
+  );
+
+  const candidate = {
+    id,
+    name,
+    version,
+    capabilities,
+    ...(slots.length > 0 ? { slots } : {}),
+  };
+
+  return {
+    found: true,
+    id,
+    name,
+    version,
+    capabilities,
+    slots,
+    requestedAllowed,
+    requestedRestricted,
+    requestedUnknown,
+    validation: validatePluginManifest(candidate),
+  };
+}
+
+/**
  * Authorizes a runtime capability invocation against the plugin's validated manifest.
  * @param {{ manifest: unknown, capability: string }} input
  */
 export function authorizePluginCall({ manifest, capability }) {
-  const manifestCheck = validatePluginManifest(manifest);
-  if (!manifestCheck.allowed || !manifestCheck.normalizedManifest) {
+  const resolved = resolveValidatedManifest(manifest);
+  if (!resolved.allowed || !resolved.normalizedManifest) {
     return {
       allowed: false,
-      reason: `Manifest rejected: ${manifestCheck.reason}`,
+      reason: `Manifest rejected: ${resolved.reason}`,
       capability: typeof capability === "string" ? capability : null,
     };
   }
@@ -351,9 +606,9 @@ export function authorizePluginCall({ manifest, capability }) {
   }
 
   const cap = capability.trim();
-  const normalized = manifestCheck.normalizedManifest;
+  const normalized = resolved.normalizedManifest;
 
-  if (RESTRICTED_CAPABILITY_SET.has(cap)) {
+  if (RESTRICTED_CAPABILITY_SET.has(/** @type {any} */ (cap))) {
     return {
       allowed: false,
       reason: `Host Gate denied restricted capability "${cap}" requested by "${normalized.id}".`,
@@ -361,7 +616,7 @@ export function authorizePluginCall({ manifest, capability }) {
     };
   }
 
-  if (!ALLOWED_CAPABILITY_SET.has(cap)) {
+  if (!ALLOWED_CAPABILITY_SET.has(/** @type {any} */ (cap))) {
     return {
       allowed: false,
       reason: `Host Gate denied unknown capability "${cap}" requested by "${normalized.id}".`,
@@ -369,10 +624,10 @@ export function authorizePluginCall({ manifest, capability }) {
     };
   }
 
-  if (!normalized.capabilities.includes(cap)) {
+  if (!normalized.capabilities.includes(/** @type {any} */ (cap))) {
     return {
       allowed: false,
-      reason: `Host Gate denied undeclared capability "${cap}" for plugin "${normalized.id}".`,
+      reason: `Host Gate denied undeclared or revoked capability "${cap}" for plugin "${normalized.id}".`,
       capability: cap,
     };
   }
@@ -391,16 +646,16 @@ export function authorizePluginCall({ manifest, capability }) {
  * @param {{ slotId: string, patch: unknown, manifest: unknown }} input
  */
 export function validateSlotPatch({ slotId, patch, manifest }) {
-  const manifestCheck = validatePluginManifest(manifest);
-  if (!manifestCheck.allowed || !manifestCheck.normalizedManifest) {
+  const resolved = resolveValidatedManifest(manifest);
+  if (!resolved.allowed || !resolved.normalizedManifest) {
     return {
       allowed: false,
-      reason: `Manifest rejected: ${manifestCheck.reason}`,
+      reason: `Manifest rejected: ${resolved.reason}`,
       sanitizedPatch: null,
     };
   }
 
-  const normalized = manifestCheck.normalizedManifest;
+  const normalized = resolved.normalizedManifest;
 
   if (typeof slotId !== "string" || !Object.hasOwn(DECLARED_SLOTS, slotId)) {
     return {
@@ -410,7 +665,8 @@ export function validateSlotPatch({ slotId, patch, manifest }) {
     };
   }
 
-  const slotSpec = DECLARED_SLOTS[slotId];
+  const typedSlotId = /** @type {import("./slot-contract.d.ts").SlotId} */ (slotId);
+  const slotSpec = DECLARED_SLOTS[typedSlotId];
   const capAuth = authorizePluginCall({
     manifest: normalized,
     capability: slotSpec.capability,
@@ -459,7 +715,7 @@ export function validateSlotPatch({ slotId, patch, manifest }) {
       return { allowed: false, reason: valueRes.reason, sanitizedPatch: null };
     }
     const tone = patch.tone === undefined ? "neutral" : patch.tone;
-    if (typeof tone !== "string" || !spec.allowedTones.includes(tone)) {
+    if (typeof tone !== "string" || !spec.allowedTones.includes(/** @type {any} */ (tone))) {
       return {
         allowed: false,
         reason: `Badge tone must be one of ${spec.allowedTones.join(", ")}.`,
@@ -473,7 +729,7 @@ export function validateSlotPatch({ slotId, patch, manifest }) {
         type: "badge",
         label: labelRes.value,
         value: valueRes.value,
-        tone,
+        tone: /** @type {import("./slot-contract.d.ts").BadgeTone} */ (tone),
       }),
     };
   }
@@ -597,7 +853,10 @@ export function validateSlotPatch({ slotId, patch, manifest }) {
           sanitizedPatch: null,
         };
       }
-      if (typeof card.severity !== "string" || !spec.allowedSeverities.includes(card.severity)) {
+      if (
+        typeof card.severity !== "string" ||
+        !spec.allowedSeverities.includes(/** @type {any} */ (card.severity))
+      ) {
         return {
           allowed: false,
           reason: `note-cards cards[${i}].severity must be one of ${spec.allowedSeverities.join(", ")}.`,
@@ -625,12 +884,67 @@ export function validateSlotPatch({ slotId, patch, manifest }) {
         }
         meta = metaRes.value;
       }
+      let sanitizedAction = null;
+      if (card.action !== undefined) {
+        if (!isPlainObject(card.action)) {
+          return {
+            allowed: false,
+            reason: `note-cards cards[${i}].action must be a plain object.`,
+            sanitizedPatch: null,
+          };
+        }
+        const badActionKey = findForbiddenKey(card.action);
+        if (badActionKey) {
+          return {
+            allowed: false,
+            reason: `note-cards cards[${i}].action contains forbidden property "${badActionKey}".`,
+            sanitizedPatch: null,
+          };
+        }
+        const actionId =
+          typeof card.action.id === "string" ? card.action.id.trim() : "";
+        if (!ACTION_ID_PATTERN.test(actionId)) {
+          return {
+            allowed: false,
+            reason: `note-cards cards[${i}].action.id must match /^[a-z0-9][a-z0-9:_-]{1,47}$/.`,
+            sanitizedPatch: null,
+          };
+        }
+        const actionLabelRes = validatePlainString(
+          card.action.label,
+          `cards[${i}].action.label`,
+          1,
+          48
+        );
+        if (!actionLabelRes.ok) {
+          return { allowed: false, reason: actionLabelRes.reason, sanitizedPatch: null };
+        }
+        let actionPayload = "";
+        if (card.action.payload !== undefined && card.action.payload !== "") {
+          const actionPayloadRes = validatePlainString(
+            card.action.payload,
+            `cards[${i}].action.payload`,
+            0,
+            160
+          );
+          if (!actionPayloadRes.ok) {
+            return { allowed: false, reason: actionPayloadRes.reason, sanitizedPatch: null };
+          }
+          actionPayload = actionPayloadRes.value;
+        }
+        sanitizedAction = Object.freeze({
+          id: actionId,
+          label: actionLabelRes.value,
+          ...(actionPayload ? { payload: actionPayload } : {}),
+        });
+      }
       sanitizedCards.push(
         Object.freeze({
-          severity: card.severity,
+          severity: /** @type {import("./slot-contract.d.ts").CardSeverity} */ (card.severity),
           heading: headingRes.value,
           body: bodyRes.value,
           ...(meta ? { meta } : {}),
+          ...(sanitizedAction ? { action: sanitizedAction } : {}),
         })
       );
     }
@@ -650,5 +964,96 @@ export function validateSlotPatch({ slotId, patch, manifest }) {
     allowed: false,
     reason: `Unsupported patch type "${String(patch.type)}".`,
     sanitizedPatch: null,
+  };
+}
+
+/**
+ * Validates a typed document edit proposal returned by a plugin after a slot:action round-trip.
+ * Plugins cannot mutate the host textarea directly; they emit a bounded find/replace proposal
+ * that requires host validation and explicit user confirmation.
+ * @param {{ proposal: unknown, manifest: unknown }} input
+ */
+export function validateEditProposal({ proposal, manifest }) {
+  const resolved = resolveValidatedManifest(manifest);
+  if (!resolved.allowed || !resolved.normalizedManifest) {
+    return {
+      allowed: false,
+      reason: `Manifest rejected: ${resolved.reason}`,
+      sanitizedProposal: null,
+    };
+  }
+
+  const normalized = resolved.normalizedManifest;
+  const readAuth = authorizePluginCall({ manifest: normalized, capability: "read:doc" });
+  if (!readAuth.allowed) {
+    return {
+      allowed: false,
+      reason: readAuth.reason,
+      sanitizedProposal: null,
+    };
+  }
+
+  const slotAuth = authorizePluginCall({
+    manifest: normalized,
+    capability: "slot:inspector-cards",
+  });
+  if (!slotAuth.allowed) {
+    return {
+      allowed: false,
+      reason: slotAuth.reason,
+      sanitizedProposal: null,
+    };
+  }
+
+  if (!isPlainObject(proposal)) {
+    return {
+      allowed: false,
+      reason: "Edit proposal must be a plain JSON object.",
+      sanitizedProposal: null,
+    };
+  }
+
+  const forbiddenKey = findForbiddenKey(proposal);
+  if (forbiddenKey) {
+    return {
+      allowed: false,
+      reason: `Edit proposal contains forbidden property "${forbiddenKey}".`,
+      sanitizedProposal: null,
+    };
+  }
+
+  const actionId = typeof proposal.actionId === "string" ? proposal.actionId.trim() : "";
+  if (!ACTION_ID_PATTERN.test(actionId)) {
+    return {
+      allowed: false,
+      reason: 'Edit proposal "actionId" must match /^[a-z0-9][a-z0-9:_-]{1,47}$/.',
+      sanitizedProposal: null,
+    };
+  }
+
+  const summaryRes = validatePlainString(proposal.summary, "summary", 1, 140);
+  if (!summaryRes.ok) {
+    return { allowed: false, reason: summaryRes.reason, sanitizedProposal: null };
+  }
+
+  const findRes = validatePlainString(proposal.find, "find", 1, 240);
+  if (!findRes.ok) {
+    return { allowed: false, reason: findRes.reason, sanitizedProposal: null };
+  }
+
+  const replaceRes = validatePlainString(proposal.replace, "replace", 0, 240);
+  if (!replaceRes.ok) {
+    return { allowed: false, reason: replaceRes.reason, sanitizedProposal: null };
+  }
+
+  return {
+    allowed: true,
+    reason: `Validated edit proposal "${actionId}" from "${normalized.id}".`,
+    sanitizedProposal: Object.freeze({
+      actionId,
+      summary: summaryRes.value,
+      find: findRes.value,
+      replace: replaceRes.value,
+    }),
   };
 }
